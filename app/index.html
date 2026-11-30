@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>棲心聖境｜老和尚 3D 樣段</title>
+<style>
+  :root {
+    --ink: #3a3228;
+    --paper: #f5f1e8;
+    --gold: #a97b3f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1713;
+    font-family: "PingFang TC", "Noto Serif TC", "Songti TC", serif;
+    color: var(--ink);
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  #app { position: fixed; inset: 0; overflow: hidden; }
+
+  #canvas3d { display: block; width: 100%; height: 100%; }
+
+  /* 頂部標題 */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 10px;
+    background: linear-gradient(rgba(26,23,19,0.7), transparent);
+    color: #f5f1e8; z-index: 100; pointer-events: none;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #hud .title { font-size: 16px; letter-spacing: 3px; }
+  #hud .hint { font-size: 11px; opacity: 0.75; }
+
+  /* 底部工具欄 */
+  #toolbar {
+    position: absolute; left: 0; right: 0;
+    bottom: calc(env(safe-area-inset-bottom) + 12px);
+    display: flex; gap: 10px; justify-content: center;
+    z-index: 100; pointer-events: none;
+  }
+  #toolbar button {
+    pointer-events: auto;
+    padding: 10px 16px;
+    border: 1px solid rgba(255,255,255,0.35);
+    border-radius: 24px;
+    background: rgba(26,23,19,0.65);
+    color: #f5f1e8;
+    font-size: 14px; letter-spacing: 1px;
+    font-family: inherit;
+  }
+  #toolbar button.primary { background: var(--gold); border-color: var(--gold); }
+  #toolbar button:active { transform: scale(0.96); }
+
+  /* 提示浮層 */
+  #toast {
+    position: absolute; left: 50%; top: 22%;
+    transform: translateX(-50%) translateY(10px);
+    padding: 12px 20px;
+    background: rgba(245,241,232,0.95);
+    color: var(--ink);
+    border-radius: 12px;
+    border: 1px solid rgba(169,123,63,0.4);
+    font-size: 15px; letter-spacing: 1px;
+    opacity: 0; transition: all 0.3s;
+    z-index: 200; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 加載提示 */
+  #loading {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #1a1713; color: #f5f1e8;
+    z-index: 300; gap: 16px;
+    transition: opacity 0.5s;
+  }
+  #loading .ring {
+    width: 40px; height: 40px;
+    border: 3px solid rgba(255,255,255,0.2);
+    border-top-color: var(--gold);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  #loading .txt { font-size: 14px; letter-spacing: 2px; opacity: 0.85; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/": "./lib/",
+    "three/utils/": "./lib/utils/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="canvas3d"></canvas>
+
+  <div id="hud">
+    <div class="title">棲心聖境</div>
+    <div class="hint">單指旋轉 · 雙指縮放</div>
+  </div>
+
+  <div id="toolbar">
+    <button id="btn-turn" class="primary">老和尚轉身</button>
+    <button id="btn-incense">點香</button>
+    <button id="btn-spawn">隨機相遇</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="loading">
+    <div class="ring"></div>
+    <div class="txt" id="loading-txt">載入老和尚 3D 模型…</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+
+// ============================================================
+// 場景初始化
+// ============================================================
+const canvas = document.getElementById('canvas3d');
+const loadingEl = document.getElementById('loading');
+const loadingTxt = document.getElementById('loading-txt');
+const toastEl = document.getElementById('toast');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2b2620);  // 暖褐夜色，之後可換天空
+scene.fog = new THREE.Fog(0x2b2620, 20, 60);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(6, 5, 9);
+camera.lookAt(0, 0, 0);
+
+// 控制器：單指旋轉、雙指縮放（OrbitControls 內建觸控支援）
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.2, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 4;
+controls.maxDistance = 20;
+controls.maxPolarAngle = Math.PI * 0.55;   // 限制俯角，避免鑽地
+controls.minPolarAngle = 0.15;
+controls.update();
+
+// ============================================================
+// 光照
+// ============================================================
+const hemi = new THREE.HemisphereLight(0xdfe6ee, 0x3a3028, 0.9);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff2e0, 2.2);
+sun.position.set(8, 12, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -12;
+sun.shadow.camera.right = 12;
+sun.shadow.camera.top = 12;
+sun.shadow.camera.bottom = -12;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 40;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight(0x8899bb, 0.6);
+rim.position.set(-5, 3, -6);
+scene.add(rim);
+
+// ============================================================
+// 石徑樣段（3D 幾何）
+// ============================================================
+function buildStonePath() {
+  const group = new THREE.Group();
+
+  // 地面
+  const groundGeo = new THREE.PlaneGeometry(30, 30);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.95 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // 石徑：一排青石板
+  const slabMat = new THREE.MeshStandardMaterial({ color: 0x8a8578, roughness: 0.85 });
+  for (let i = 0; i < 12; i++) {
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.08, 0.7),
+      slabMat
+    );
+    slab.position.set(0, 0.04, -i * 1.0 + 4);
+    slab.rotation.y = (Math.random() - 0.5) * 0.08;
+    slab.receiveShadow = true;
+    slab.castShadow = true;
+    group.add(slab);
+  }
+
+  // 兩側小石燈（點綴，突出比例參照）
+  const lanternMat = new THREE.MeshStandardMaterial({ color: 0x6b6355, roughness: 0.8 });
+  [-1.6, 1.6].forEach(x => {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.4, 12), lanternMat);
+    base.position.set(x, 0.2, 2);
+    base.castShadow = true; base.receiveShadow = true;
+    group.add(base);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 12), lanternMat);
+    top.position.set(x, 0.65, 2);
+    top.castShadow = true;
+    group.add(top);
+  });
+
+  return group;
+}
+const pathGroup = buildStonePath();
+scene.add(pathGroup);
+
+// ============================================================
+// 香爐（大雄寶殿前）—— 空爐邏輯
+// ============================================================
+const incenseGroup = new THREE.Group();
+{
+  // 爐身
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 0.62, 1.0, 24),
+    new THREE.MeshStandardMaterial({ color: 0x6e6a5e, roughness: 0.55, metalness: 0.4 })
+  );
+  body.position.y = 0.5;
+  body.castShadow = true; body.receiveShadow = true;
+  incenseGroup.add(body);
+
+  // 爐口（乾淨香灰面）
+  const rimGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.12, 24);
+  const ash = new THREE.Mesh(
+    rimGeo,
+    new THREE.MeshStandardMaterial({ color: 0xc9c3b4, roughness: 0.9 })  // 乾淨香灰
+  );
+  ash.position.y = 1.04;
+  ash.receiveShadow = true;
+  incenseGroup.add(ash);
+
+  // 三炷香（初始隱藏）
+  incenseGroup.userData.sticks = [];
+  for (let i = 0; i < 3; i++) {
+    const stick = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.015, 0.9, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.7 })
+    );
+    stick.position.set((i - 1) * 0.12, 1.05 + 0.45, 0);
+    stick.rotation.z = (i - 1) * 0.08;
+    stick.visible = false;
+    incenseGroup.add(stick);
+    incenseGroup.userData.sticks.push(stick);
+
+    // 香頭紅點
+    const tip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff5a30 })
+    );
+    tip.position.set((i - 1) * 0.12, 1.05 + 0.9, 0);
+    tip.visible = false;
+    incenseGroup.add(tip);
+    incenseGroup.userData.sticks.push(tip);
+  }
+}
+incenseGroup.position.set(0, 0, 3.2);
+scene.add(incenseGroup);
+
+let incenseLit = false;
+function lightIncense() {
+  if (incenseLit) { showToast('香已點上，一次三炷'); return; }
+  incenseLit = true;
+  incenseGroup.userData.sticks.forEach(s => s.visible = true);
+  showToast('點香完成 · 三炷');
+}
+
+// ============================================================
+// 老和尚 3D 模型
+// ============================================================
+const elderRoot = new THREE.Group();
+elderRoot.position.set(0, 0, 1.5);
+scene.add(elderRoot);
+
+const gltfLoader = new GLTFLoader();
+let elderModel = null;
+let elderFacingFront = true;
+
+gltfLoader.load(
+  '../characters/elder/3d/elder.glb',
+  (gltf) => {
+    elderModel = gltf.scene;
+    // 縮放與落地：讓人物比環境大、形象突出
+    const box = new THREE.Box3().setFromObject(elderModel);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const targetHeight = 2.6;   // 人物身高約 2.6 單位，突出於環境
+    const scale = targetHeight / (size.y || maxDim);
+    elderModel.scale.setScalar(scale);
+
+    // 把腳底對齊地面
+    const box2 = new THREE.Box3().setFromObject(elderModel);
+    const minY = box2.min.y;
+    elderModel.position.y = -minY;
+
+    // 開啟陰影
+    elderModel.traverse(o => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+
+    elderRoot.add(elderModel);
+    hideLoading();
+  },
+  (xhr) => {
+    const pct = Math.round((xhr.loaded / xhr.total) * 100);
+    loadingTxt.textContent = `載入老和尚 3D 模型… ${pct}%`;
+  },
+  (err) => {
+    loadingTxt.textContent = '模型載入失敗，請檢查檔案';
+    console.error(err);
+  }
+);
+
+// ============================================================
+// 真 3D 轉身（模型 Y 軸旋轉，非貼圖旋轉）
+// ============================================================
+let turning = false;
+function turnElder() {
+  if (!elderModel || turning) return;
+  turning = true;
+  const targetY = elderFacingFront ? Math.PI : 0;   // 正面(0) -> 背面(PI) 轉一圈的側面過程
+  // 用兩段：先轉到側面(90°)，再轉到背面(180°)，展示真實側面輪廓
+  const start = elderRoot.rotation.y;
+  const end = elderFacingFront ? Math.PI : 0;
+  const t0 = performance.now();
+  const dur = 1200;  // 1.2 秒，平緩
+  function animateTurn(now) {
+    const t = Math.min((now - t0) / dur, 1);
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;  // easeInOutQuad
+    elderRoot.rotation.y = start + (end - start) * ease;
+    if (t < 1) {
+      requestAnimationFrame(animateTurn);
+    } else {
+      elderRoot.rotation.y = end;
+      elderFacingFront = !elderFacingFront;
+      turning = false;
+    }
+  }
+  requestAnimationFrame(animateTurn);
+}
+
+// ============================================================
+// 12 個相遇點（3D 座標，樣段先標定 6 個示範，後續補齊 12）
+// ============================================================
+const ENCOUNTER_POINTS = [
+  { id: 1,  name: '山門',     pos: [ 0.0, 0, -6.0] },
+  { id: 2,  name: '石拱橋',   pos: [ 3.0, 0, -4.0] },
+  { id: 3,  name: '溪岸',     pos: [-4.0, 0, -2.5] },
+  { id: 4,  name: '放生池',   pos: [ 2.5, 0, -1.0] },
+  { id: 5,  name: '鐘樓',     pos: [-3.0, 0,  1.0] },
+  { id: 6,  name: '大雄寶殿', pos: [ 0.0, 0,  3.2] },
+  { id: 7,  name: '配殿廊院', pos: [-2.5, 0,  3.5] },
+  { id: 8,  name: '僧舍客堂', pos: [ 3.5, 0,  2.5] },
+  { id: 9,  name: '古樹平台', pos: [ 5.0, 0,  0.5] },
+  { id: 10, name: '塔林',     pos: [-5.5, 0, -4.5] },
+  { id: 11, name: '藏經閣',   pos: [ 1.5, 0,  6.0] },
+  { id: 12, name: '後院',     pos: [-1.5, 0,  6.5] },
+];
+
+// 相遇點標記（3D 地面圓盤）
+const markerGroup = new THREE.Group();
+scene.add(markerGroup);
+function buildMarkers() {
+  ENCOUNTER_POINTS.forEach(p => {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.35, 0.45, 24),
+      new THREE.MeshBasicMaterial({ color: 0xa97b3f, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.pos[0], 0.06, p.pos[2]);
+    ring.userData = { pointId: p.id };
+    markerGroup.add(ring);
+  });
+}
+buildMarkers();
+
+let currentSpawnId = null;
+function randomSpawn() {
+  if (!elderModel) { showToast('模型尚未載入'); return; }
+  const p = ENCOUNTER_POINTS[Math.floor(Math.random() * ENCOUNTER_POINTS.length)];
+  currentSpawnId = p.id;
+  elderRoot.position.set(p.pos[0], 0, p.pos[2]);
+  elderRoot.rotation.y = 0;
+  elderFacingFront = true;
+  showToast(`老和尚現於 · ${p.name}`);
+}
+
+// ============================================================
+// 點按相遇（Raycast）
+// ============================================================
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+canvas.addEventListener('pointerdown', (e) => {
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(markerGroup.children, false);
+  if (hits.length > 0) {
+    const p = ENCOUNTER_POINTS.find(x => x.id === hits[0].object.userData.pointId);
+    if (p) showToast(`可駐足 · ${p.name}`);
+  }
+});
+
+// ============================================================
+// 工具列
+// ============================================================
+document.getElementById('btn-turn').addEventListener('click', turnElder);
+document.getElementById('btn-incense').addEventListener('click', lightIncense);
+document.getElementById('btn-spawn').addEventListener('click', randomSpawn);
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+
+function hideLoading() {
+  loadingEl.style.opacity = '0';
+  setTimeout(() => loadingEl.style.display = 'none', 500);
+}
+
+// ============================================================
+// 渲染循環
+// ============================================================
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// 視窗縮放
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// 初始：老和尚站石徑中央
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    if (elderModel) {
+      elderRoot.position.set(0, 0, 1.5);
+      showToast('老和尚立於石徑');
+    }
+  }, 500);
+});
+</script>
+</body>
+</html>
