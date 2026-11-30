@@ -418,6 +418,107 @@ const ENCOUNTER_POINTS = [
   pos: [px(p.xPct), 0, pz(p.yPct)],
 }));
 
+// ============================================================
+// 道路節點圖（沿寺院道路的折線路徑）
+// 節點用圖百分比座標定義，轉成 3D；edges 定義可通行的相鄰節點
+// ============================================================
+const ROAD_NODES = {
+  // 中軸主路
+  gate:      { xPct: 0.20, yPct: 0.90 },   // 山門(=相遇點1)
+  bridge:    { xPct: 0.35, yPct: 0.76 },   // 石拱橋(=相遇點2)
+  pool:      { xPct: 0.30, yPct: 0.62 },   // 放生池(=相遇點4)
+  bell:      { xPct: 0.56, yPct: 0.62 },   // 鐘樓(=相遇點5)
+  hallfront: { xPct: 0.51, yPct: 0.40 },   // 大殿前廣場(轉折)
+  hall:      { xPct: 0.51, yPct: 0.31 },   // 大雄寶殿(=相遇點6)
+  tower:     { xPct: 0.47, yPct: 0.13 },   // 藏經閣(=相遇點11)
+  // 東側支路
+  stream:    { xPct: 0.14, yPct: 0.68 },   // 溪岸(=相遇點3)
+  sidewest:  { xPct: 0.15, yPct: 0.42 },   // 配殿廊院(=相遇點7)
+  sideeast:  { xPct: 0.80, yPct: 0.52 },   // 僧舍客堂(=相遇點8)
+  tree:      { xPct: 0.76, yPct: 0.37 },   // 古樹平台(=相遇點9)
+  back:      { xPct: 0.68, yPct: 0.13 },   // 後院(=相遇點12)
+  pagoda:    { xPct: 0.48, yPct: 0.93 },   // 塔林(=相遇點10)
+};
+
+// 道路連接（無向圖）：相鄰節點可通行
+const ROAD_EDGES = [
+  // 中軸：山門 -> 橋 -> 池 -> 鐘樓 -> 殿前 -> 殿 -> 藏經閣
+  ['gate', 'bridge'],
+  ['bridge', 'pool'],
+  ['pool', 'bell'],
+  ['bell', 'hallfront'],
+  ['hallfront', 'hall'],
+  ['hall', 'tower'],
+  // 山門 -> 塔林 -> 橋（塔林在入口旁）
+  ['gate', 'pagoda'],
+  ['pagoda', 'bridge'],
+  // 池 -> 溪岸（放生池旁溪流）
+  ['pool', 'stream'],
+  // 池 -> 配殿廊院（西側）
+  ['pool', 'sidewest'],
+  ['sidewest', 'hallfront'],
+  // 鐘樓 -> 僧舍客堂（東側）
+  ['bell', 'sideeast'],
+  ['sideeast', 'hallfront'],
+  // 僧舍 -> 古樹平台
+  ['sideeast', 'tree'],
+  ['tree', 'hall'],
+  // 藏經閣 -> 後院
+  ['tower', 'back'],
+];
+
+// 轉成 3D 座標 + 建立鄰接表
+const ROAD_3D = {};
+for (const key in ROAD_NODES) {
+  const n = ROAD_NODES[key];
+  ROAD_3D[key] = new THREE.Vector3(px(n.xPct), 0, pz(n.yPct));
+}
+const ROAD_ADJ = {};
+for (const key in ROAD_NODES) ROAD_ADJ[key] = [];
+ROAD_EDGES.forEach(([a, b]) => {
+  ROAD_ADJ[a].push(b);
+  ROAD_ADJ[b].push(a);
+});
+
+// 找離某 3D 座標最近的節點
+function nearestNode(pos) {
+  let bestKey = null, bestDist = Infinity;
+  for (const key in ROAD_3D) {
+    const d = ROAD_3D[key].distanceTo(pos);
+    if (d < bestDist) { bestDist = d; bestKey = key; }
+  }
+  return bestKey;
+}
+
+// 相遇點 id -> 最近道路節點
+const POINT_TO_NODE = {
+  1: 'gate', 2: 'bridge', 3: 'stream', 4: 'pool', 5: 'bell', 6: 'hall',
+  7: 'sidewest', 8: 'sideeast', 9: 'tree', 10: 'pagoda', 11: 'tower', 12: 'back',
+};
+
+// BFS 最短路徑（節點 key 列表）
+function findPath(fromKey, toKey) {
+  if (fromKey === toKey) return [fromKey];
+  const prev = { [fromKey]: null };
+  const queue = [fromKey];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const next of ROAD_ADJ[cur]) {
+      if (next in prev) continue;
+      prev[next] = cur;
+      if (next === toKey) {
+        // 回溯
+        const path = [toKey];
+        let c = toKey;
+        while (prev[c]) { c = prev[c]; path.unshift(c); }
+        return path;
+      }
+      queue.push(next);
+    }
+  }
+  return [fromKey, toKey];  // 兜底：直連
+}
+
 // 相遇點標記（3D 地面圓盤，加高醒目）
 const markerGroup = new THREE.Group();
 scene.add(markerGroup);
@@ -446,13 +547,15 @@ function buildMarkers() {
 buildMarkers();
 
 // ============================================================
-// 隨機相遇：45% 出現機率 + 相遇點間完整行走
+// 隨機相遇：45% 出現機率 + 沿道路折線行走
 // ============================================================
 let currentSpawnId = null;
 
-// 行走狀態
+// 行走狀態（折線路徑）
 const walkState = {
   active: false,       // 是否在行走
+  waypoints: [],       // 折線路徑點（3D Vector3 列表）
+  segIndex: 0,         // 當前走第幾段
   from: new THREE.Vector3(),
   to: new THREE.Vector3(),
   startTime: 0,
@@ -463,24 +566,28 @@ const walkState = {
 // 行走速度（單位/秒）
 const WALK_SPEED = 3.5;
 
-function startWalk(targetPos) {
-  if (!elderModel) return;
-  const from = elderRoot.position.clone();
-  const to = targetPos.clone();
-  const dist = from.distanceTo(to);
-  if (dist < 0.01) { // 已到目標，直接停下
-    stopWalk();
-    return;
-  }
+// 沿折線路徑行走（waypoints 為 3D Vector3 列表，含起點）
+function startWalkPath(waypoints) {
+  if (!elderModel || waypoints.length < 2) return;
   walkState.active = true;
-  walkState.from.copy(from);
-  walkState.to.copy(to);
+  walkState.waypoints = waypoints.map(v => v.clone());
+  walkState.segIndex = 0;
+  walkState.bobPhase = 0;
+  beginSegment();
+}
+
+// 開始走當前這一段
+function beginSegment() {
+  const wp = walkState.waypoints;
+  const i = walkState.segIndex;
+  walkState.from.copy(wp[i]);
+  walkState.to.copy(wp[i + 1]);
+  const dir = walkState.to.clone().sub(walkState.from);
+  const dist = dir.length();
   walkState.startTime = performance.now();
   walkState.duration = dist / WALK_SPEED * 1000;
   walkState.bobPhase = 0;
-
-  // 朝向移動方向（只在行走時，轉動面向）
-  const dir = to.clone().sub(from);
+  // 朝向移動方向
   const targetRotY = Math.atan2(dir.x, dir.z);
   elderRoot.rotation.y = targetRotY;
 }
@@ -506,9 +613,20 @@ function randomSpawn() {
     return;
   }
 
-  // 45% 出現：走到該相遇點
-  const target = new THREE.Vector3(p.pos[0], 0, p.pos[2]);
-  startWalk(target);
+  // 45% 出現：沿道路折線走到該相遇點
+  const fromNode = nearestNode(elderRoot.position);
+  const toNode = POINT_TO_NODE[p.id];
+  const nodePath = findPath(fromNode, toNode);
+
+  // 組裝折線：起點(當前位置) -> 路徑節點 -> 目標點
+  const waypoints = [elderRoot.position.clone()];
+  nodePath.forEach(key => {
+    waypoints.push(ROAD_3D[key].clone());
+  });
+  // 最後加上精確目標點（相遇點本身，可能與節點略有偏移）
+  waypoints.push(new THREE.Vector3(p.pos[0], 0, p.pos[2]));
+
+  startWalkPath(waypoints);
   showToast(`老和尚現於 · ${p.name}`);
 }
 
@@ -561,7 +679,7 @@ function animate() {
     const groundY = elderModel.userData.groundY || 0;
 
     if (walkState.active) {
-      // ===== 行走中 =====
+      // ===== 行走中（折線逐段） =====
       const elapsed = performance.now() - walkState.startTime;
       const k = Math.min(elapsed / walkState.duration, 1);
       const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;  // easeInOut
@@ -579,7 +697,13 @@ function animate() {
       elderModel.rotation.x = Math.sin(walkState.bobPhase) * 0.03;     // 微微前傾
 
       if (k >= 1) {
-        stopWalk();
+        // 這一段走完：進入下一段，或全部走完停下
+        walkState.segIndex++;
+        if (walkState.segIndex < walkState.waypoints.length - 1) {
+          beginSegment();   // 轉彎銜接下一段
+        } else {
+          stopWalk();
+        }
       }
     } else {
       // ===== 待機（站立） =====
