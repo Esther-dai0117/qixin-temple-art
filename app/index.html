@@ -114,6 +114,7 @@
     <button id="btn-side">側面</button>
     <button id="btn-incense">點香</button>
     <button id="btn-spawn">隨機相遇</button>
+    <button id="btn-season">季節</button>
   </div>
 
   <div id="toast"></div>
@@ -148,21 +149,21 @@ renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2b2620);  // 暖褐夜色，之後可換天空
-scene.fog = new THREE.Fog(0x2b2620, 20, 60);
+scene.fog = new THREE.Fog(0x2b2620, 40, 90);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
-camera.position.set(6, 5, 9);
+camera.position.set(0, 24, 20);
 camera.lookAt(0, 0, 0);
 
 // 控制器：單指旋轉、雙指縮放（OrbitControls 內建觸控支援）
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 1.2, 0);
+controls.target.set(0, 0, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
-controls.minDistance = 4;
-controls.maxDistance = 20;
-controls.maxPolarAngle = Math.PI * 0.55;   // 限制俯角，避免鑽地
-controls.minPolarAngle = 0.15;
+controls.minDistance = 6;
+controls.maxDistance = 45;
+controls.maxPolarAngle = Math.PI * 0.48;   // 限制俯角，接近俯視看地圖
+controls.minPolarAngle = 0.1;
 controls.update();
 
 // ============================================================
@@ -189,50 +190,43 @@ rim.position.set(-5, 3, -6);
 scene.add(rim);
 
 // ============================================================
-// 石徑樣段（3D 幾何）
+// 寺院地面（四季總覽圖做地面貼圖，作為實景參照）
+// 圖 510x766，鋪在 20x30 單位平面；圖中心=世界原點
 // ============================================================
-function buildStonePath() {
-  const group = new THREE.Group();
+const MAP_W = 20;   // 對應圖寬 510
+const MAP_H = 30;   // 對應圖高 766（豎圖）
+// 圖百分比 -> 3D 座標
+function px(xPct) { return (xPct - 0.5) * MAP_W; }   // x% -> X
+function pz(yPct) { return (yPct - 0.5) * MAP_H; }   // y% -> Z（圖 y 向下 = 世界 +Z，山門在 +Z 端）
 
-  // 地面
-  const groundGeo = new THREE.PlaneGeometry(30, 30);
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.95 });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+let currentSeason = 0;
+
+const groundGroup = new THREE.Group();
+{
+  const texLoader = new THREE.TextureLoader();
+  const groundTex = texLoader.load(`assets/maps/map-${SEASONS[currentSeason]}.jpg`);
+  groundTex.colorSpace = THREE.SRGBColorSpace;
+  groundTex.anisotropy = 4;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(MAP_W, MAP_H),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.9 })
+  );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  group.add(ground);
-
-  // 石徑：一排青石板
-  const slabMat = new THREE.MeshStandardMaterial({ color: 0x8a8578, roughness: 0.85 });
-  for (let i = 0; i < 12; i++) {
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.08, 0.7),
-      slabMat
-    );
-    slab.position.set(0, 0.04, -i * 1.0 + 4);
-    slab.rotation.y = (Math.random() - 0.5) * 0.08;
-    slab.receiveShadow = true;
-    slab.castShadow = true;
-    group.add(slab);
-  }
-
-  // 兩側小石燈（點綴，突出比例參照）
-  const lanternMat = new THREE.MeshStandardMaterial({ color: 0x6b6355, roughness: 0.8 });
-  [-1.6, 1.6].forEach(x => {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.4, 12), lanternMat);
-    base.position.set(x, 0.2, 2);
-    base.castShadow = true; base.receiveShadow = true;
-    group.add(base);
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 12), lanternMat);
-    top.position.set(x, 0.65, 2);
-    top.castShadow = true;
-    group.add(top);
-  });
-
-  return group;
+  ground.userData.tex = groundTex;
+  groundGroup.add(ground);
 }
-const pathGroup = buildStonePath();
-scene.add(pathGroup);
+scene.add(groundGroup);
+
+// 四季切換
+function switchSeason(dir) {
+  currentSeason = (currentSeason + dir + SEASONS.length) % SEASONS.length;
+  const tex = groundGroup.children[0].userData.tex;
+  tex.image.src = `assets/maps/map-${SEASONS[currentSeason]}.jpg`;
+  tex.needsUpdate = true;
+  showToast(`季節 · ${SEASONS[currentSeason]}`);
+}
 
 // ============================================================
 // 香爐（大雄寶殿前）—— 空爐邏輯
@@ -282,7 +276,8 @@ const incenseGroup = new THREE.Group();
     incenseGroup.userData.sticks.push(tip);
   }
 }
-incenseGroup.position.set(0, 0, 3.2);
+// 香爐放大雄寶殿前（圖約 51%, 38%）
+incenseGroup.position.set(px(0.51), 0, pz(0.38));
 scene.add(incenseGroup);
 
 let incenseLit = false;
@@ -403,48 +398,117 @@ function turnElderSide() {
 }
 
 // ============================================================
-// 12 個相遇點（3D 座標，全寺 12 處隨機相遇點）
+// 12 個相遇點（依四季總覽圖實景佈局標定，圖百分比 -> 3D 座標）
 // ============================================================
 const ENCOUNTER_POINTS = [
-  { id: 1,  name: '山門',     pos: [ 0.0, 0, -6.0] },
-  { id: 2,  name: '石拱橋',   pos: [ 3.0, 0, -4.0] },
-  { id: 3,  name: '溪岸',     pos: [-4.0, 0, -2.5] },
-  { id: 4,  name: '放生池',   pos: [ 2.5, 0, -1.0] },
-  { id: 5,  name: '鐘樓',     pos: [-3.0, 0,  1.0] },
-  { id: 6,  name: '大雄寶殿', pos: [ 1.6, 0,  4.2] },
-  { id: 7,  name: '配殿廊院', pos: [-2.5, 0,  3.5] },
-  { id: 8,  name: '僧舍客堂', pos: [ 3.5, 0,  2.5] },
-  { id: 9,  name: '古樹平台', pos: [ 5.0, 0,  0.5] },
-  { id: 10, name: '塔林',     pos: [-5.5, 0, -4.5] },
-  { id: 11, name: '藏經閣',   pos: [ 1.5, 0,  6.0] },
-  { id: 12, name: '後院',     pos: [-1.5, 0,  6.5] },
-];
+  { id: 1,  name: '山門',     xPct: 0.20, yPct: 0.90 },
+  { id: 2,  name: '石拱橋',   xPct: 0.35, yPct: 0.76 },
+  { id: 3,  name: '溪岸',     xPct: 0.14, yPct: 0.68 },
+  { id: 4,  name: '放生池',   xPct: 0.30, yPct: 0.62 },
+  { id: 5,  name: '鐘樓',     xPct: 0.56, yPct: 0.62 },
+  { id: 6,  name: '大雄寶殿', xPct: 0.51, yPct: 0.31 },
+  { id: 7,  name: '配殿廊院', xPct: 0.15, yPct: 0.42 },
+  { id: 8,  name: '僧舍客堂', xPct: 0.80, yPct: 0.52 },
+  { id: 9,  name: '古樹平台', xPct: 0.76, yPct: 0.37 },
+  { id: 10, name: '塔林',     xPct: 0.48, yPct: 0.93 },
+  { id: 11, name: '藏經閣',   xPct: 0.47, yPct: 0.13 },
+  { id: 12, name: '後院',     xPct: 0.68, yPct: 0.13 },
+].map(p => ({
+  ...p,
+  pos: [px(p.xPct), 0, pz(p.yPct)],
+}));
 
-// 相遇點標記（3D 地面圓盤）
+// 相遇點標記（3D 地面圓盤，加高醒目）
 const markerGroup = new THREE.Group();
 scene.add(markerGroup);
 function buildMarkers() {
   ENCOUNTER_POINTS.forEach(p => {
+    // 外環 + 中心點，尺寸加大，便於遠距離辨識
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.35, 0.45, 24),
-      new THREE.MeshBasicMaterial({ color: 0xa97b3f, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+      new THREE.RingGeometry(0.55, 0.75, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffc266, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(p.pos[0], 0.06, p.pos[2]);
+    ring.position.set(p.pos[0], 0.15, p.pos[2]);
     ring.userData = { pointId: p.id };
     markerGroup.add(ring);
+
+    const dot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.18, 24),
+      new THREE.MeshBasicMaterial({ color: 0xa97b3f, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+    );
+    dot.rotation.x = -Math.PI / 2;
+    dot.position.set(p.pos[0], 0.16, p.pos[2]);
+    dot.userData = { pointId: p.id };
+    markerGroup.add(dot);
   });
 }
 buildMarkers();
 
+// ============================================================
+// 隨機相遇：45% 出現機率 + 相遇點間完整行走
+// ============================================================
 let currentSpawnId = null;
+
+// 行走狀態
+const walkState = {
+  active: false,       // 是否在行走
+  from: new THREE.Vector3(),
+  to: new THREE.Vector3(),
+  startTime: 0,
+  duration: 0,
+  bobPhase: 0,         // 步伐節奏相位
+};
+
+// 行走速度（單位/秒）
+const WALK_SPEED = 3.5;
+
+function startWalk(targetPos) {
+  if (!elderModel) return;
+  const from = elderRoot.position.clone();
+  const to = targetPos.clone();
+  const dist = from.distanceTo(to);
+  if (dist < 0.01) { // 已到目標，直接停下
+    stopWalk();
+    return;
+  }
+  walkState.active = true;
+  walkState.from.copy(from);
+  walkState.to.copy(to);
+  walkState.startTime = performance.now();
+  walkState.duration = dist / WALK_SPEED * 1000;
+  walkState.bobPhase = 0;
+
+  // 朝向移動方向（只在行走時，轉動面向）
+  const dir = to.clone().sub(from);
+  const targetRotY = Math.atan2(dir.x, dir.z);
+  elderRoot.rotation.y = targetRotY;
+}
+
+function stopWalk() {
+  walkState.active = false;
+  faceStepIndex = 0;
+  elderRoot.rotation.y = 0;   // 停下恢復正面
+}
+
 function randomSpawn() {
   if (!elderModel) { showToast('模型尚未載入'); return; }
+  if (walkState.active) return;   // 行走中不重複觸發
+
+  // 隨機選一個相遇點
   const p = ENCOUNTER_POINTS[Math.floor(Math.random() * ENCOUNTER_POINTS.length)];
   currentSpawnId = p.id;
-  elderRoot.position.set(p.pos[0], 0, p.pos[2]);
-  elderRoot.rotation.y = 0;
-  faceStepIndex = 0;   // 重置為正面
+
+  // 45% 出現機率：55% 機率老和尚不出現（保持原狀）
+  const roll = Math.random();
+  if (roll >= 0.45) {
+    showToast(`老和尚未現 · 緣分未至`);
+    return;
+  }
+
+  // 45% 出現：走到該相遇點
+  const target = new THREE.Vector3(p.pos[0], 0, p.pos[2]);
+  startWalk(target);
   showToast(`老和尚現於 · ${p.name}`);
 }
 
@@ -471,6 +535,7 @@ document.getElementById('btn-turn').addEventListener('click', turnElder);
 document.getElementById('btn-side').addEventListener('click', turnElderSide);
 document.getElementById('btn-incense').addEventListener('click', lightIncense);
 document.getElementById('btn-spawn').addEventListener('click', randomSpawn);
+document.getElementById('btn-season').addEventListener('click', () => switchSeason(1));
 
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -485,22 +550,47 @@ function hideLoading() {
 }
 
 // ============================================================
-// 渲染循環（含老和尚待機動態：呼吸般起伏 + 輕微搖晃）
+// 渲染循環（含老和尚待機/行走動態）
 // ============================================================
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
 
-  // 待機動態：老和尚身體隨呼吸輕微起伏，念珠輕擺
   if (elderModel) {
     const t = performance.now() / 1000;
     const groundY = elderModel.userData.groundY || 0;
-    // 呼吸：身體整體輕微上下（幅度小，避免離地），在落地基準上疊加
-    const breathe = Math.sin(t * 1.4) * 0.012;
-    elderModel.position.y = groundY + breathe;
-    // 輕微左右搖晃（極小旋轉，模擬自然站姿）
-    const sway = Math.sin(t * 0.7) * 0.015;
-    elderModel.rotation.z = sway;
+
+    if (walkState.active) {
+      // ===== 行走中 =====
+      const elapsed = performance.now() - walkState.startTime;
+      const k = Math.min(elapsed / walkState.duration, 1);
+      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;  // easeInOut
+      const x = walkState.from.x + (walkState.to.x - walkState.from.x) * ease;
+      const z = walkState.from.z + (walkState.to.z - walkState.from.z) * ease;
+      elderRoot.position.x = x;
+      elderRoot.position.z = z;
+
+      // 步伐節奏：上下起伏 + 左右搖擺（模擬邁步）
+      walkState.bobPhase += 0.16;
+      const stepBob = Math.abs(Math.sin(walkState.bobPhase)) * 0.05;   // 邁步起伏
+      const stepSway = Math.sin(walkState.bobPhase) * 0.04;            // 身體左右擺
+      elderModel.position.y = groundY + stepBob;
+      elderModel.rotation.z = stepSway;
+      elderModel.rotation.x = Math.sin(walkState.bobPhase) * 0.03;     // 微微前傾
+
+      if (k >= 1) {
+        stopWalk();
+      }
+    } else {
+      // ===== 待機（站立） =====
+      // 呼吸：身體整體輕微上下（幅度小，避免離地）
+      const breathe = Math.sin(t * 1.4) * 0.012;
+      elderModel.position.y = groundY + breathe;
+      // 輕微左右搖晃（極小旋轉，模擬自然站姿）
+      const sway = Math.sin(t * 0.7) * 0.015;
+      elderModel.rotation.z = sway;
+      elderModel.rotation.x = 0;
+    }
   }
 
   renderer.render(scene, camera);
@@ -514,12 +604,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 初始：老和尚站石徑中央
+// 初始：老和尚站山門處
 window.addEventListener('load', () => {
   setTimeout(() => {
     if (elderModel) {
-      elderRoot.position.set(0, 0, 1.5);
-      showToast('老和尚立於石徑');
+      elderRoot.position.set(px(0.20), 0, pz(0.90));
+      showToast('老和尚立於山門');
     }
   }, 500);
 });
