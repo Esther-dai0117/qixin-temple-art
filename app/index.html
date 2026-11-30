@@ -111,6 +111,7 @@
 
   <div id="toolbar">
     <button id="btn-turn" class="primary">老和尚轉身</button>
+    <button id="btn-side">側面</button>
     <button id="btn-incense">點香</button>
     <button id="btn-spawn">隨機相遇</button>
   </div>
@@ -301,7 +302,6 @@ scene.add(elderRoot);
 
 const gltfLoader = new GLTFLoader();
 let elderModel = null;
-let elderFacingFront = true;
 
 gltfLoader.load(
   '../characters/elder/3d/elder.glb',
@@ -319,6 +319,7 @@ gltfLoader.load(
     const box2 = new THREE.Box3().setFromObject(elderModel);
     const minY = box2.min.y;
     elderModel.position.y = -minY;
+    elderModel.userData.groundY = -minY;   // 記錄落地基準，供待機動態疊加
 
     // 開啟陰影
     elderModel.traverse(o => {
@@ -340,34 +341,69 @@ gltfLoader.load(
 
 // ============================================================
 // 真 3D 轉身（模型 Y 軸旋轉，非貼圖旋轉）
+// 支持停在「正面 / 側面 / 背面」任意角度，供驗收側面輪廓
 // ============================================================
 let turning = false;
-function turnElder() {
+
+// 把目標角度歸一到 [0, 2π)
+function normalizeAngle(a) {
+  a = a % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a;
+}
+
+// 平滑旋轉到指定角度（可停在任意角度，含側面）
+function rotateElderTo(targetRad, dur = 900) {
   if (!elderModel || turning) return;
   turning = true;
-  const targetY = elderFacingFront ? Math.PI : 0;   // 正面(0) -> 背面(PI) 轉一圈的側面過程
-  // 用兩段：先轉到側面(90°)，再轉到背面(180°)，展示真實側面輪廓
-  const start = elderRoot.rotation.y;
-  const end = elderFacingFront ? Math.PI : 0;
+  const start = normalizeAngle(elderRoot.rotation.y);
+  const target = normalizeAngle(targetRad);
+  // 選最短旋轉方向
+  let delta = target - start;
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  const end = start + delta;
   const t0 = performance.now();
-  const dur = 1200;  // 1.2 秒，平緩
   function animateTurn(now) {
     const t = Math.min((now - t0) / dur, 1);
     const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;  // easeInOutQuad
-    elderRoot.rotation.y = start + (end - start) * ease;
+    elderRoot.rotation.y = start + delta * ease;
     if (t < 1) {
       requestAnimationFrame(animateTurn);
     } else {
       elderRoot.rotation.y = end;
-      elderFacingFront = !elderFacingFront;
       turning = false;
     }
   }
   requestAnimationFrame(animateTurn);
 }
 
+// 轉身按鈕：按「正面 → 側面 → 背面 → 另一側 → 正面」循環，每步可停留
+const FACE_STEPS = [
+  { label: '正面', rad: 0 },
+  { label: '右側', rad: Math.PI / 2 },
+  { label: '背面', rad: Math.PI },
+  { label: '左側', rad: -Math.PI / 2 },
+];
+let faceStepIndex = 0;
+function turnElder() {
+  if (!elderModel || turning) return;
+  faceStepIndex = (faceStepIndex + 1) % FACE_STEPS.length;
+  const step = FACE_STEPS[faceStepIndex];
+  rotateElderTo(step.rad);
+  setTimeout(() => showToast(`老和尚 · ${step.label}`), 500);
+}
+
+// 側面按鈕：直接轉到右側面，驗收側面輪廓
+function turnElderSide() {
+  if (!elderModel || turning) return;
+  faceStepIndex = 1;  // 對齊到「右側」
+  rotateElderTo(Math.PI / 2);
+  setTimeout(() => showToast('老和尚 · 右側'), 500);
+}
+
 // ============================================================
-// 12 個相遇點（3D 座標，樣段先標定 6 個示範，後續補齊 12）
+// 12 個相遇點（3D 座標，全寺 12 處隨機相遇點）
 // ============================================================
 const ENCOUNTER_POINTS = [
   { id: 1,  name: '山門',     pos: [ 0.0, 0, -6.0] },
@@ -375,7 +411,7 @@ const ENCOUNTER_POINTS = [
   { id: 3,  name: '溪岸',     pos: [-4.0, 0, -2.5] },
   { id: 4,  name: '放生池',   pos: [ 2.5, 0, -1.0] },
   { id: 5,  name: '鐘樓',     pos: [-3.0, 0,  1.0] },
-  { id: 6,  name: '大雄寶殿', pos: [ 0.0, 0,  3.2] },
+  { id: 6,  name: '大雄寶殿', pos: [ 1.6, 0,  4.2] },
   { id: 7,  name: '配殿廊院', pos: [-2.5, 0,  3.5] },
   { id: 8,  name: '僧舍客堂', pos: [ 3.5, 0,  2.5] },
   { id: 9,  name: '古樹平台', pos: [ 5.0, 0,  0.5] },
@@ -408,7 +444,7 @@ function randomSpawn() {
   currentSpawnId = p.id;
   elderRoot.position.set(p.pos[0], 0, p.pos[2]);
   elderRoot.rotation.y = 0;
-  elderFacingFront = true;
+  faceStepIndex = 0;   // 重置為正面
   showToast(`老和尚現於 · ${p.name}`);
 }
 
@@ -432,6 +468,7 @@ canvas.addEventListener('pointerdown', (e) => {
 // 工具列
 // ============================================================
 document.getElementById('btn-turn').addEventListener('click', turnElder);
+document.getElementById('btn-side').addEventListener('click', turnElderSide);
 document.getElementById('btn-incense').addEventListener('click', lightIncense);
 document.getElementById('btn-spawn').addEventListener('click', randomSpawn);
 
@@ -448,11 +485,24 @@ function hideLoading() {
 }
 
 // ============================================================
-// 渲染循環
+// 渲染循環（含老和尚待機動態：呼吸般起伏 + 輕微搖晃）
 // ============================================================
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
+
+  // 待機動態：老和尚身體隨呼吸輕微起伏，念珠輕擺
+  if (elderModel) {
+    const t = performance.now() / 1000;
+    const groundY = elderModel.userData.groundY || 0;
+    // 呼吸：身體整體輕微上下（幅度小，避免離地），在落地基準上疊加
+    const breathe = Math.sin(t * 1.4) * 0.012;
+    elderModel.position.y = groundY + breathe;
+    // 輕微左右搖晃（極小旋轉，模擬自然站姿）
+    const sway = Math.sin(t * 0.7) * 0.015;
+    elderModel.rotation.z = sway;
+  }
+
   renderer.render(scene, camera);
 }
 animate();
