@@ -113,7 +113,7 @@
     <button id="btn-turn" class="primary">老和尚轉身</button>
     <button id="btn-side">側面</button>
     <button id="btn-incense">點香</button>
-    <button id="btn-spawn">隨機相遇</button>
+    <button id="btn-spawn">繼續遊覽</button>
     <button id="btn-season">季節</button>
   </div>
 
@@ -322,6 +322,7 @@ gltfLoader.load(
     });
 
     elderRoot.add(elderModel);
+    collectElderMeshes();   // 收集 mesh 供 raycast 檢測
     hideLoading();
   },
   (xhr) => {
@@ -398,20 +399,21 @@ function turnElderSide() {
 }
 
 // ============================================================
-// 12 個相遇點（依四季總覽圖實景佈局標定，圖百分比 -> 3D 座標）
+// 12 個相遇點（依 project-plan：溪橋、池岸、廊院、殿前、後院等位置）
+// 用「可站立位置」類型命名，非殿堂名，並對齊實景圖
 // ============================================================
 const ENCOUNTER_POINTS = [
   { id: 1,  name: '山門',     xPct: 0.20, yPct: 0.90 },
-  { id: 2,  name: '石拱橋',   xPct: 0.35, yPct: 0.76 },
+  { id: 2,  name: '溪橋',     xPct: 0.35, yPct: 0.76 },
   { id: 3,  name: '溪岸',     xPct: 0.14, yPct: 0.68 },
-  { id: 4,  name: '放生池',   xPct: 0.30, yPct: 0.62 },
-  { id: 5,  name: '鐘樓',     xPct: 0.56, yPct: 0.62 },
-  { id: 6,  name: '大雄寶殿', xPct: 0.51, yPct: 0.31 },
-  { id: 7,  name: '配殿廊院', xPct: 0.15, yPct: 0.42 },
-  { id: 8,  name: '僧舍客堂', xPct: 0.80, yPct: 0.52 },
-  { id: 9,  name: '古樹平台', xPct: 0.76, yPct: 0.37 },
+  { id: 4,  name: '池岸',     xPct: 0.30, yPct: 0.62 },
+  { id: 5,  name: '池畔小徑', xPct: 0.56, yPct: 0.62 },
+  { id: 6,  name: '殿前',     xPct: 0.51, yPct: 0.40 },
+  { id: 7,  name: '廊院',     xPct: 0.15, yPct: 0.42 },
+  { id: 8,  name: '東廂',     xPct: 0.80, yPct: 0.52 },
+  { id: 9,  name: '古樹下',   xPct: 0.76, yPct: 0.37 },
   { id: 10, name: '塔林',     xPct: 0.48, yPct: 0.93 },
-  { id: 11, name: '藏經閣',   xPct: 0.47, yPct: 0.13 },
+  { id: 11, name: '藏經閣前', xPct: 0.47, yPct: 0.13 },
   { id: 12, name: '後院',     xPct: 0.68, yPct: 0.13 },
 ].map(p => ({
   ...p,
@@ -547,11 +549,63 @@ function buildMarkers() {
 buildMarkers();
 
 // ============================================================
-// 隨機相遇：45% 出現機率 + 沿道路折線行走
+// 隨機相遇（project-plan 語義）：
+// 進入全寺總覽時判定一次 45% 機率「遇見」；
+// 遇見則從 12 處相遇點抽一處出現；訪客可點他停留，也可繼續遊覽
 // ============================================================
 let currentSpawnId = null;
+let elderPresent = false;      // 本輪遊覽老和尚是否在場（進入總覽時判定一次）
 
+// 進入總覽：判定一次 45% 機率
+function enterOverview() {
+  const roll = Math.random();
+  elderPresent = roll < 0.45;
+  if (elderPresent) {
+    showToast('老和尚在寺中');
+    spawnElderAtRandom();   // 抽一處出現
+  } else {
+    showToast('今日緣分未至');
+  }
+}
+
+// 抽一處相遇點，讓老和尚沿道路走過去
+function spawnElderAtRandom() {
+  if (!elderModel || walkState.active) return;
+  const p = ENCOUNTER_POINTS[Math.floor(Math.random() * ENCOUNTER_POINTS.length)];
+  currentSpawnId = p.id;
+  const fromNode = nearestNode(elderRoot.position);
+  const toNode = POINT_TO_NODE[p.id];
+  const nodePath = findPath(fromNode, toNode);
+
+  const waypoints = [elderRoot.position.clone()];
+  nodePath.forEach(key => waypoints.push(ROAD_3D[key].clone()));
+  waypoints.push(new THREE.Vector3(p.pos[0], 0, p.pos[2]));
+
+  startWalkPath(waypoints);
+  showToast(`老和尚現於 · ${p.name}`);
+}
+
+// 「點他停留」：老和尚停下（若正在走）
+function stopElder() {
+  if (!elderModel) return;
+  if (walkState.active) {
+    stopWalk();
+    showToast('老和尚停下');
+  } else {
+    showToast('老和尚已在此');
+  }
+}
+
+// 繼續遊覽：老和尚走向下一處（模擬在寺中走動）
+function continueTouring() {
+  if (!elderModel || walkState.active) return;
+  if (!elderPresent) { showToast('今日緣分未至'); return; }
+  spawnElderAtRandom();
+}
+
+// ============================================================
 // 行走狀態（折線路徑）
+// ============================================================
 const walkState = {
   active: false,       // 是否在行走
   waypoints: [],       // 折線路徑點（3D Vector3 列表）
@@ -598,47 +652,36 @@ function stopWalk() {
   elderRoot.rotation.y = 0;   // 停下恢復正面
 }
 
-function randomSpawn() {
-  if (!elderModel) { showToast('模型尚未載入'); return; }
-  if (walkState.active) return;   // 行走中不重複觸發
-
-  // 隨機選一個相遇點
-  const p = ENCOUNTER_POINTS[Math.floor(Math.random() * ENCOUNTER_POINTS.length)];
-  currentSpawnId = p.id;
-
-  // 45% 出現機率：55% 機率老和尚不出現（保持原狀）
-  const roll = Math.random();
-  if (roll >= 0.45) {
-    showToast(`老和尚未現 · 緣分未至`);
-    return;
-  }
-
-  // 45% 出現：沿道路折線走到該相遇點
-  const fromNode = nearestNode(elderRoot.position);
-  const toNode = POINT_TO_NODE[p.id];
-  const nodePath = findPath(fromNode, toNode);
-
-  // 組裝折線：起點(當前位置) -> 路徑節點 -> 目標點
-  const waypoints = [elderRoot.position.clone()];
-  nodePath.forEach(key => {
-    waypoints.push(ROAD_3D[key].clone());
-  });
-  // 最後加上精確目標點（相遇點本身，可能與節點略有偏移）
-  waypoints.push(new THREE.Vector3(p.pos[0], 0, p.pos[2]));
-
-  startWalkPath(waypoints);
-  showToast(`老和尚現於 · ${p.name}`);
-}
-
 // ============================================================
-// 點按相遇（Raycast）
+// 點按交互（Raycast）：點老和尚本人可「停留」；點相遇點標記提示
 // ============================================================
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+
+// 收集老和尚所有 mesh，供 raycast 檢測
+let elderMeshes = [];
+function collectElderMeshes() {
+  elderMeshes = [];
+  if (elderModel) {
+    elderModel.traverse(o => { if (o.isMesh) elderMeshes.push(o); });
+  }
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
+
+  // 先檢測是否點到老和尚本人
+  if (elderMeshes.length > 0) {
+    const elderHits = raycaster.intersectObjects(elderMeshes, false);
+    if (elderHits.length > 0) {
+      stopElder();   // 點他停留
+      return;
+    }
+  }
+
+  // 再檢測相遇點標記
   const hits = raycaster.intersectObjects(markerGroup.children, false);
   if (hits.length > 0) {
     const p = ENCOUNTER_POINTS.find(x => x.id === hits[0].object.userData.pointId);
@@ -652,7 +695,7 @@ canvas.addEventListener('pointerdown', (e) => {
 document.getElementById('btn-turn').addEventListener('click', turnElder);
 document.getElementById('btn-side').addEventListener('click', turnElderSide);
 document.getElementById('btn-incense').addEventListener('click', lightIncense);
-document.getElementById('btn-spawn').addEventListener('click', randomSpawn);
+document.getElementById('btn-spawn').addEventListener('click', continueTouring);
 document.getElementById('btn-season').addEventListener('click', () => switchSeason(1));
 
 function showToast(msg) {
@@ -728,12 +771,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 初始：老和尚站山門處
+// 初始：進入全寺總覽（老和尚站山門處，判定 45% 機率）
 window.addEventListener('load', () => {
   setTimeout(() => {
     if (elderModel) {
       elderRoot.position.set(px(0.20), 0, pz(0.90));
-      showToast('老和尚立於山門');
+      enterOverview();   // 進入總覽，判定一次 45% 機率
     }
   }, 500);
 });
