@@ -440,7 +440,7 @@ const ROAD_NODES = {
   bridge:    { xPct: 0.35, yPct: 0.76 },   // 石拱橋(=相遇點2)
   pool:      { xPct: 0.30, yPct: 0.62 },   // 放生池(=相遇點4)
   bell:      { xPct: 0.56, yPct: 0.62 },   // 鐘樓(=相遇點5)
-  hallfront: { xPct: 0.51, yPct: 0.40 },   // 大殿前廣場(轉折)
+  hallfront: { xPct: 0.65, yPct: 0.40 },   // 大殿前廣場(轉折，偏東避開中軸香爐)
   hall:      { xPct: 0.51, yPct: 0.31 },   // 大雄寶殿(=相遇點6)
   tower:     { xPct: 0.47, yPct: 0.13 },   // 藏經閣(=相遇點11)
   // 東側支路
@@ -504,7 +504,7 @@ function nearestNode(pos) {
 
 // 相遇點 id -> 最近道路節點
 const POINT_TO_NODE = {
-  1: 'gate', 2: 'bridge', 3: 'stream', 4: 'pool', 5: 'bell', 6: 'hall',
+  1: 'gate', 2: 'bridge', 3: 'stream', 4: 'pool', 5: 'bell', 6: 'hallfront',
   7: 'sidewest', 8: 'sideeast', 9: 'tree', 10: 'pagoda', 11: 'tower', 12: 'back',
 };
 
