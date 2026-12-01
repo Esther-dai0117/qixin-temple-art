@@ -239,15 +239,16 @@ function switchSeason(dir) {
 // ============================================================
 const incenseGroup = new THREE.Group();
 {
-  // 青銅做舊色：青綠與金褐交織，帶銅鏽質感
+  // 青銅做舊色：青綠為主、帶金褐銅鏽。無環境貼圖下 metalness 高會渲成黑，
+  // 故 metalness 保持低值(0.05~0.1)，靠粗糙度+顏色表現青銅綠鏽質感
   const bronze = () => new THREE.MeshStandardMaterial({
-    color: 0x3f5a46, roughness: 0.55, metalness: 0.35,
+    color: 0x6b7d6a, roughness: 0.6, metalness: 0.08,
   });
   const bronzeDark = () => new THREE.MeshStandardMaterial({
-    color: 0x2e4234, roughness: 0.6, metalness: 0.4,
+    color: 0x54685a, roughness: 0.65, metalness: 0.1,
   });
   const bronzeGold = () => new THREE.MeshStandardMaterial({
-    color: 0x7a6a3f, roughness: 0.5, metalness: 0.45,
+    color: 0x9c8452, roughness: 0.55, metalness: 0.05,
   });
 
   // 爐身：鼓腹（中段向外膨出），用拉長的球體近似圓鼓腹
@@ -500,7 +501,7 @@ function turnElderSide() {
 // 用「可站立位置」類型命名，非殿堂名，並對齊實景圖
 // ============================================================
 const ENCOUNTER_POINTS = [
-  { id: 1,  name: '山門',     xPct: 0.20, yPct: 0.90 },
+  { id: 1,  name: '山門',     xPct: 0.17, yPct: 0.91 },
   { id: 2,  name: '溪橋',     xPct: 0.35, yPct: 0.76 },
   { id: 3,  name: '溪岸',     xPct: 0.14, yPct: 0.68 },
   { id: 4,  name: '池岸',     xPct: 0.30, yPct: 0.62 },
@@ -523,7 +524,7 @@ const ENCOUNTER_POINTS = [
 // ============================================================
 const ROAD_NODES = {
   // 中軸主路
-  gate:      { xPct: 0.20, yPct: 0.90 },   // 山門(=相遇點1)
+  gate:      { xPct: 0.17, yPct: 0.91 },   // 山門(=相遇點1)
   bridge:    { xPct: 0.35, yPct: 0.76 },   // 石拱橋(=相遇點2)
   pool:      { xPct: 0.30, yPct: 0.62 },   // 放生池(=相遇點4)
   bell:      { xPct: 0.56, yPct: 0.62 },   // 鐘樓(=相遇點5)
@@ -627,35 +628,37 @@ const plaqueGroup = new THREE.Group();
   const plaqueTex = new THREE.TextureLoader().load('assets/maps/plaque.png');
   plaqueTex.colorSpace = THREE.SRGBColorSpace;
   plaqueTex.anisotropy = 4;
-  // 匾額木板（深色底，襯托黑字）
+  // 匾額石板（淺色，襯托黑字，提高對比度）
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 1.0, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.75, metalness: 0.1 })
+    new THREE.BoxGeometry(3.4, 0.82, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.85, metalness: 0.05 })
   );
   board.castShadow = true; board.receiveShadow = true;
   plaqueGroup.add(board);
 
-  // 匾額字（透明底貼在木板正面，字黑色，從右往左「棲心聖境」）
+  // 匾額字（透明底貼在石板正面，字黑色，從右往左「棲心聖境」）
+  // 原圖 2014x415，寬高比 4.85；平面寬 3.2 → 高應為 3.2/4.85≈0.66，避免縱向拉長
   const text = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.2, 0.88),
+    new THREE.PlaneGeometry(3.2, 0.66),
     new THREE.MeshBasicMaterial({ map: plaqueTex, transparent: true, depthWrite: false })
   );
-  text.position.z = 0.08;  // 略突出木板正面，避免 Z-fighting
+  text.position.z = 0.08;  // 略突出石板正面，避免 Z-fighting
   plaqueGroup.add(text);
 
-  // 門樓立柱（兩根，讓匾額有依託）
+  // 門樓立柱（兩根，讓匾額有依託，加高至匾額高度）
   for (const sx of [-1, 1]) {
     const pillar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 2.4, 0.22),
+      new THREE.BoxGeometry(0.22, 3.2, 0.22),
       new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.8 })
     );
-    pillar.position.set(sx * 1.7, -1.2, 0);
+    pillar.position.set(sx * 1.7, -1.1, 0);
     pillar.castShadow = true; pillar.receiveShadow = true;
     plaqueGroup.add(pillar);
   }
 
   // 山門位置：圖左下角（約 15%, 88%），門洞朝東南
-  plaqueGroup.position.set(px(0.15), 2.0, pz(0.88));
+  // 匾額掛高（y=2.7），老和尚(身高2.6)站在山門時擋不到匾額
+  plaqueGroup.position.set(px(0.15), 2.7, pz(0.88));
   // 門洞朝東南 → 匾額正面朝向東南（朝入園步道方向）
   plaqueGroup.rotation.y = Math.PI * 0.75;
 }
