@@ -468,7 +468,8 @@ const ROAD_EDGES = [
   ['pool', 'stream'],
   // 池 -> 配殿廊院（西側）
   ['pool', 'sidewest'],
-  ['sidewest', 'hallfront'],
+  // 注：sidewest(西側) 與 hallfront(東側殿前) 不再直連，改走 pool→bell→hallfront，
+  // 避免直線橫穿中軸香爐
   // 鐘樓 -> 僧舍客堂（東側）
   ['bell', 'sideeast'],
   ['sideeast', 'hallfront'],
