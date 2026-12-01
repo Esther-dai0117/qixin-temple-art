@@ -636,14 +636,28 @@ const plaqueGroup = new THREE.Group();
   board.castShadow = true; board.receiveShadow = true;
   plaqueGroup.add(board);
 
-  // 匾額字（透明底貼在石板正面，字黑色，從右往左「棲心聖境」）
+  // 匾額字（透明底貼在石板，字黑色，從右往左「棲心聖境」）
   // 原圖 2014x415，寬高比 4.85；平面寬 3.2 → 高應為 3.2/4.85≈0.66，避免縱向拉長
+  // 正面（外側，門洞朝東南方向）貼字
   const text = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 0.66),
     new THREE.MeshBasicMaterial({ map: plaqueTex, transparent: true, depthWrite: false })
   );
   text.position.z = 0.08;  // 略突出石板正面，避免 Z-fighting
   plaqueGroup.add(text);
+
+  // 背面（內側）也貼字，但水平翻轉，兩側都是正字（非鏡像）
+  const backTex = plaqueTex.clone();
+  backTex.wrapS = THREE.RepeatWrapping;
+  backTex.repeat.x = -1;  // 水平翻轉
+  backTex.needsUpdate = true;
+  const textBack = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.66),
+    new THREE.MeshBasicMaterial({ map: backTex, transparent: true, depthWrite: false })
+  );
+  textBack.position.z = -0.08;  // 貼在石板背面
+  textBack.rotation.y = Math.PI;  // 翻轉朝向背面
+  plaqueGroup.add(textBack);
 
   // 門樓立柱（兩根，讓匾額有依託，加高至匾額高度）
   for (const sx of [-1, 1]) {
