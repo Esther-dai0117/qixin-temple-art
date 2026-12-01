@@ -234,39 +234,124 @@ function switchSeason(dir) {
 }
 
 // ============================================================
-// 香爐（大雄寶殿前）—— 空爐邏輯
+// 香爐（大雄寶殿前）—— 青銅鼎式，空爐邏輯
+// 程序化建模：鼓腹圓爐身 + 三足（獸面足）+ 一對沖天耳 + 蓮瓣基座
 // ============================================================
 const incenseGroup = new THREE.Group();
 {
-  // 爐身
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.5, 0.62, 1.0, 24),
-    // metalness 0.4 在無環境貼圖下會反射不到東西、渲染成近黑，改低並提亮顏色
-    new THREE.MeshStandardMaterial({ color: 0x8a857a, roughness: 0.7, metalness: 0.05 })
-  );
-  body.position.y = 0.5;
-  body.castShadow = true; body.receiveShadow = true;
-  incenseGroup.add(body);
+  // 青銅做舊色：青綠與金褐交織，帶銅鏽質感
+  const bronze = () => new THREE.MeshStandardMaterial({
+    color: 0x3f5a46, roughness: 0.55, metalness: 0.35,
+  });
+  const bronzeDark = () => new THREE.MeshStandardMaterial({
+    color: 0x2e4234, roughness: 0.6, metalness: 0.4,
+  });
+  const bronzeGold = () => new THREE.MeshStandardMaterial({
+    color: 0x7a6a3f, roughness: 0.5, metalness: 0.45,
+  });
 
-  // 爐口（乾淨香灰面）
-  const rimGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.12, 24);
-  const ash = new THREE.Mesh(
-    rimGeo,
-    new THREE.MeshStandardMaterial({ color: 0xc9c3b4, roughness: 0.9 })  // 乾淨香灰
+  // 爐身：鼓腹（中段向外膨出），用拉長的球體近似圓鼓腹
+  const belly = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    bronze()
   );
-  ash.position.y = 1.04;
-  ash.receiveShadow = true;
+  belly.scale.set(1, 1.05, 1);
+  belly.position.y = 0.62;
+  belly.castShadow = true; belly.receiveShadow = true;
+  incenseGroup.add(belly);
+
+  // 爐口：圓形敞口 + 寬口沿
+  const mouth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 0.56, 0.18, 32),
+    bronze()
+  );
+  mouth.position.y = 0.98;
+  mouth.castShadow = true; mouth.receiveShadow = true;
+  incenseGroup.add(mouth);
+
+  // 口沿（略外翻的唇口）
+  const lip = new THREE.Mesh(
+    new THREE.TorusGeometry(0.52, 0.06, 12, 32),
+    bronzeGold()
+  );
+  lip.rotation.x = Math.PI / 2;
+  lip.position.y = 1.07;
+  lip.castShadow = true;
+  incenseGroup.add(lip);
+
+  // 爐口內香灰（乾淨，待插香）
+  const ash = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.46, 0.46, 0.06, 32),
+    new THREE.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.95 })
+  );
+  ash.position.y = 1.06;
   incenseGroup.add(ash);
 
-  // 三炷香（初始隱藏）
+  // 一對沖天耳：直立耳，耳上部略外卷
+  const earGeo = new THREE.TorusGeometry(0.14, 0.045, 10, 24, Math.PI * 1.05);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeo, bronzeDark());
+    ear.scale.set(1, 1.15, 1);
+    ear.position.set(sx * 0.42, 1.22, 0);
+    ear.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+    ear.castShadow = true;
+    incenseGroup.add(ear);
+  }
+
+  // 三足：獸面足（足上端粗壯、下端獸爪），三足均布 120°
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.14, 0.5, 12),
+      bronzeDark()
+    );
+    // 足沿爐底斜向外下方伸出
+    leg.position.set(Math.cos(a) * 0.42, 0.28, Math.sin(a) * 0.42);
+    leg.rotation.z = Math.cos(a) * 0.35;
+    leg.rotation.x = -Math.sin(a) * 0.35;
+    leg.castShadow = true;
+    incenseGroup.add(leg);
+
+    // 足底獸爪（略大的圓餅）
+    const claw = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      bronzeDark()
+    );
+    claw.position.set(Math.cos(a) * 0.5, 0.05, Math.sin(a) * 0.5);
+    claw.scale.set(1, 0.5, 1);
+    incenseGroup.add(claw);
+  }
+
+  // 蓮瓣基座（底部圓形基座）
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.72, 0.16, 32),
+    bronzeDark()
+  );
+  base.position.y = 0.08;
+  base.castShadow = true; base.receiveShadow = true;
+  incenseGroup.add(base);
+
+  // 蓮瓣紋（基座一圈小花瓣，簡化用小球近似）
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const petal = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 8, 6),
+      bronzeGold()
+    );
+    petal.position.set(Math.cos(a) * 0.68, 0.14, Math.sin(a) * 0.68);
+    petal.scale.set(1, 0.55, 0.55);
+    incenseGroup.add(petal);
+  }
+
+  // 三炷香（初始隱藏）—— 插在爐口香灰中，向上斜立
   incenseGroup.userData.sticks = [];
   for (let i = 0; i < 3; i++) {
     const stick = new THREE.Mesh(
       new THREE.CylinderGeometry(0.012, 0.015, 0.9, 8),
-      new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.7 })
+      new THREE.MeshStandardMaterial({ color: 0x8a3b2a, roughness: 0.7 })
     );
-    stick.position.set((i - 1) * 0.12, 1.05 + 0.45, 0);
-    stick.rotation.z = (i - 1) * 0.08;
+    stick.position.set((i - 1) * 0.14, 1.08 + 0.45, 0);
+    stick.rotation.z = (i - 1) * 0.1;
     stick.visible = false;
     incenseGroup.add(stick);
     incenseGroup.userData.sticks.push(stick);
@@ -276,7 +361,7 @@ const incenseGroup = new THREE.Group();
       new THREE.SphereGeometry(0.022, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xff5a30 })
     );
-    tip.position.set((i - 1) * 0.12, 1.05 + 0.9, 0);
+    tip.position.set((i - 1) * 0.14, 1.08 + 0.9, 0);
     tip.visible = false;
     incenseGroup.add(tip);
     incenseGroup.userData.sticks.push(tip);
@@ -533,6 +618,48 @@ function findPath(fromKey, toKey) {
   }
   return [fromKey, toKey];  // 兜底：直連
 }
+
+// ============================================================
+// 山門匾額（「棲心聖境」行楷，透明底 PNG 貼在門樓上方）
+// ============================================================
+const plaqueGroup = new THREE.Group();
+{
+  const plaqueTex = new THREE.TextureLoader().load('assets/maps/plaque.png');
+  plaqueTex.colorSpace = THREE.SRGBColorSpace;
+  plaqueTex.anisotropy = 4;
+  // 匾額木板（深色底，襯托黑字）
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(3.4, 1.0, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.75, metalness: 0.1 })
+  );
+  board.castShadow = true; board.receiveShadow = true;
+  plaqueGroup.add(board);
+
+  // 匾額字（透明底貼在木板正面，字黑色，從右往左「棲心聖境」）
+  const text = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.88),
+    new THREE.MeshBasicMaterial({ map: plaqueTex, transparent: true, depthWrite: false })
+  );
+  text.position.z = 0.08;  // 略突出木板正面，避免 Z-fighting
+  plaqueGroup.add(text);
+
+  // 門樓立柱（兩根，讓匾額有依託）
+  for (const sx of [-1, 1]) {
+    const pillar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 2.4, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.8 })
+    );
+    pillar.position.set(sx * 1.7, -1.2, 0);
+    pillar.castShadow = true; pillar.receiveShadow = true;
+    plaqueGroup.add(pillar);
+  }
+
+  // 山門位置：圖左下角（約 15%, 88%），門洞朝東南
+  plaqueGroup.position.set(px(0.15), 2.0, pz(0.88));
+  // 門洞朝東南 → 匾額正面朝向東南（朝入園步道方向）
+  plaqueGroup.rotation.y = Math.PI * 0.75;
+}
+scene.add(plaqueGroup);
 
 // 相遇點標記（3D 地面圓盤，加高醒目）
 const markerGroup = new THREE.Group();
