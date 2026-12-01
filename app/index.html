@@ -199,13 +199,18 @@ const MAP_H = 30;   // 對應圖高 766（豎圖）
 function px(xPct) { return (xPct - 0.5) * MAP_W; }   // x% -> X
 function pz(yPct) { return (yPct - 0.5) * MAP_H; }   // y% -> Z（圖 y 向下 = 世界 +Z，山門在 +Z 端）
 
-const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const SEASONS = [
+  { key: 'spring', label: '春' },
+  { key: 'summer', label: '夏' },
+  { key: 'autumn', label: '秋' },
+  { key: 'winter', label: '冬' },
+];
 let currentSeason = 0;
 
 const groundGroup = new THREE.Group();
 {
   const texLoader = new THREE.TextureLoader();
-  const groundTex = texLoader.load(`assets/maps/map-${SEASONS[currentSeason]}.jpg`);
+  const groundTex = texLoader.load(`assets/maps/map-${SEASONS[currentSeason].key}.jpg`);
   groundTex.colorSpace = THREE.SRGBColorSpace;
   groundTex.anisotropy = 4;
   const ground = new THREE.Mesh(
@@ -223,9 +228,9 @@ scene.add(groundGroup);
 function switchSeason(dir) {
   currentSeason = (currentSeason + dir + SEASONS.length) % SEASONS.length;
   const tex = groundGroup.children[0].userData.tex;
-  tex.image.src = `assets/maps/map-${SEASONS[currentSeason]}.jpg`;
+  tex.image.src = `assets/maps/map-${SEASONS[currentSeason].key}.jpg`;
   tex.needsUpdate = true;
-  showToast(`季節 · ${SEASONS[currentSeason]}`);
+  showToast(`季節 · ${SEASONS[currentSeason].label}`);
 }
 
 // ============================================================
@@ -326,7 +331,12 @@ gltfLoader.load(
     hideLoading();
   },
   (xhr) => {
-    const pct = Math.round((xhr.loaded / xhr.total) * 100);
+    // total 可能為 0 或壓縮後讀取數值不準，clamp 到 0–100 避免顯示超 100%
+    let pct = 0;
+    if (xhr.total > 0) {
+      pct = Math.round((xhr.loaded / xhr.total) * 100);
+    }
+    pct = Math.max(0, Math.min(100, pct));
     loadingTxt.textContent = `載入老和尚 3D 模型… ${pct}%`;
   },
   (err) => {
@@ -408,7 +418,7 @@ const ENCOUNTER_POINTS = [
   { id: 3,  name: '溪岸',     xPct: 0.14, yPct: 0.68 },
   { id: 4,  name: '池岸',     xPct: 0.30, yPct: 0.62 },
   { id: 5,  name: '池畔小徑', xPct: 0.56, yPct: 0.62 },
-  { id: 6,  name: '殿前',     xPct: 0.51, yPct: 0.40 },
+  { id: 6,  name: '殿前',     xPct: 0.60, yPct: 0.40 },
   { id: 7,  name: '廊院',     xPct: 0.15, yPct: 0.42 },
   { id: 8,  name: '東廂',     xPct: 0.80, yPct: 0.52 },
   { id: 9,  name: '古樹下',   xPct: 0.76, yPct: 0.37 },
@@ -561,9 +571,14 @@ function enterOverview() {
   const roll = Math.random();
   elderPresent = roll < 0.45;
   if (elderPresent) {
+    // 遇見：把老和尚放到山門入口，再隨機走向一處相遇點
+    elderRoot.position.set(px(0.20), 0, pz(0.90));
+    if (elderModel) elderModel.visible = true;
     showToast('老和尚在寺中');
     spawnElderAtRandom();   // 抽一處出現
   } else {
+    // 未遇見：老和尚不出現，山門也看不到
+    if (elderModel) elderModel.visible = false;
     showToast('今日緣分未至');
   }
 }
@@ -771,11 +786,10 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 初始：進入全寺總覽（老和尚站山門處，判定 45% 機率）
+// 初始：進入全寺總覽（判定一次 45% 機率，遇見才在山門出現）
 window.addEventListener('load', () => {
   setTimeout(() => {
     if (elderModel) {
-      elderRoot.position.set(px(0.20), 0, pz(0.90));
       enterOverview();   // 進入總覽，判定一次 45% 機率
     }
   }, 500);
