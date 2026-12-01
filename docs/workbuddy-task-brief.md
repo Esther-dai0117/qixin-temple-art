@@ -1,5 +1,7 @@
 # 给腾讯 WorkBuddy 的第一个任务：棲心聖境老和尚 3D 样段
 
+> **2026-12-01 最新驗收：Esther 已目視確認老和尚目前的真人臉部通過，後續保留核可版本。** 最新修正項、重現步驟與回歸條件見 [老和尚 3D 樣段｜對抗性驗收與修正交接](elder-sample-acceptance.md)。下方歷次巡檢保留當時版本的紀錄。
+
 ## 项目
 - 仓库：Esther-dai0117/qixin-temple-art（GitHub）
 - 规划：先读仓库里的 docs/project-plan.md（产品流程与执行规划），按它做。
