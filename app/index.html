@@ -445,7 +445,9 @@ gltfLoader.load(
 // ============================================================
 // 轉身和走路共用腳步控制，一次只執行一種動作。
 function rotateElderTo(target) {
-  return elderModel?.visible && elderGait.turn(target);
+  if (!elderModel?.visible || elderGait.busy) return false;
+  resetElderIdle();
+  return elderGait.turn(target);
 }
 
 const FACE_STEPS = [
@@ -689,6 +691,7 @@ function enterOverview() {
   if (elderPresent) {
     // 遇見：把老和尚放到山門入口，再隨機走向一處相遇點
     elderRoot.position.set(px(0.20), 0, pz(0.90));
+    resetElderIdle();
     elderGait.resetStance();
     if (elderModel) elderModel.visible = true;
     showToast('老和尚在寺中');
@@ -731,6 +734,7 @@ function stopElder() {
 function continueTouring() {
   if (!elderModel || elderGait.busy) return;
   if (!elderPresent) { showToast('今日緣分未至'); return; }
+  resetElderIdle();
   if (elderGait.resume()) return;
   if (gaitReview) {
     const first = ROAD_3D.bridge;
@@ -745,7 +749,8 @@ function continueTouring() {
 // ============================================================
 // 行走狀態由下半身骨架控制。
 function startWalkPath(waypoints) {
-  if (!elderModel?.visible) return;
+  if (!elderModel?.visible || elderGait.busy) return;
+  resetElderIdle();
   return elderGait.walk(waypoints);
 }
 
@@ -838,10 +843,38 @@ function setupGaitReview() {
     elderRoot.position.copy(ROAD_3D.gate);
     const heading = ROAD_3D.bridge.clone().sub(ROAD_3D.gate);
     elderRoot.rotation.y = Math.atan2(heading.x, heading.z);
+    resetElderIdle();
     elderGait.resetStance();
     continueTouring();
   };
   document.getElementById('gait-reset').click();
+}
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let elderIdleTime = 0;
+
+function resetElderIdle() {
+  elderIdleTime = 0;
+  elderModel.position.y = elderModel.userData.groundY;
+  elderModel.rotation.z = 0;
+}
+
+function updateElderMotion(delta) {
+  if (!elderModel?.visible) return;
+  if (elderGait.busy) {
+    elderGait.update(delta);
+    return;
+  }
+  if (reducedMotion.matches) {
+    if (elderIdleTime > 0) resetElderIdle();
+    return;
+  }
+  // Render-only motion at the model root. Leave the settled skeleton and
+  // the route root alone so the next step starts from the same contacts.
+  elderIdleTime += delta;
+  const fade = Math.min(elderIdleTime / .8, 1);
+  elderModel.position.y = elderModel.userData.groundY + .012 * fade * (1 - Math.cos(elderIdleTime * 1.4));
+  elderModel.rotation.z = .012 * fade * Math.sin(elderIdleTime * .95);
 }
 
 let previousFrame = performance.now();
@@ -849,7 +882,7 @@ function animate(now = previousFrame) {
   requestAnimationFrame(animate);
   const delta = Math.min(.10, Math.max(0, (now - previousFrame) / 1000));
   previousFrame = now;
-  if (elderGait?.busy) elderGait.update(delta);
+  updateElderMotion(delta);
   if (gaitReview && elderModel?.visible) {
     const angle = reviewAngle + elderRoot.rotation.y;
     const target = elderRoot.position.clone().add(new THREE.Vector3(0, 1.25, 0));
