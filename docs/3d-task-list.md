@@ -46,6 +46,15 @@
 
 ---
 
+## 四、工作流程（巡检与验收）
+
+1. WorkBuddy 按 `docs/workbuddy-task-brief.md` 做，提交到仓库 `main` 分支。
+2. Muse 每 10 分钟巡检一次：新提交按全局标准审读，过的记入本清单「已完成」，不过的写入任务说明，WorkBuddy 再改。
+3. 巡检只审代码与实拍截图；最终观感以 esther 手机目视为准（待验 #10–#12）。
+4. 任务说明更新后同步传到仓库 `docs/workbuddy-task-brief.md`，WorkBuddy 直接从仓库读。
+
+---
+
 ## 附：必须遵守的全局标准（esther 亲定）
 
 1. 整个寺院和人物都真正 3D 立体，不是平贴图。
