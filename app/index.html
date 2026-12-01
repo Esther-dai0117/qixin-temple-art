@@ -241,7 +241,8 @@ const incenseGroup = new THREE.Group();
   // 爐身
   const body = new THREE.Mesh(
     new THREE.CylinderGeometry(0.5, 0.62, 1.0, 24),
-    new THREE.MeshStandardMaterial({ color: 0x6e6a5e, roughness: 0.55, metalness: 0.4 })
+    // metalness 0.4 在無環境貼圖下會反射不到東西、渲染成近黑，改低並提亮顏色
+    new THREE.MeshStandardMaterial({ color: 0x8a857a, roughness: 0.7, metalness: 0.05 })
   );
   body.position.y = 0.5;
   body.castShadow = true; body.receiveShadow = true;
@@ -328,6 +329,7 @@ gltfLoader.load(
 
     elderRoot.add(elderModel);
     collectElderMeshes();   // 收集 mesh 供 raycast 檢測
+    elderModel.visible = false;   // 先隱藏，等 enterOverview 判定 45% 機率後再決定顯隱，避免加載完成瞬間閃現
     hideLoading();
   },
   (xhr) => {
@@ -766,13 +768,14 @@ function animate() {
       }
     } else {
       // ===== 待機（站立） =====
-      // 呼吸：身體整體輕微上下（幅度小，避免離地）
-      const breathe = Math.sin(t * 1.4) * 0.012;
+      // 呼吸：身體整體輕微上下（幅度加大到可見，避免死板立正）
+      const breathe = Math.sin(t * 1.4) * 0.05;
       elderModel.position.y = groundY + breathe;
-      // 輕微左右搖晃（極小旋轉，模擬自然站姿）
-      const sway = Math.sin(t * 0.7) * 0.015;
+      // 左右搖晃（站立微晃，幅度加到肉眼可感知）
+      const sway = Math.sin(t * 0.7) * 0.06;
       elderModel.rotation.z = sway;
-      elderModel.rotation.x = 0;
+      // 輕微前後重心移（點頭式微動）
+      elderModel.rotation.x = Math.sin(t * 0.5) * 0.02;
     }
   }
 
