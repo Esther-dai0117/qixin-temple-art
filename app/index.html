@@ -234,6 +234,199 @@ function switchSeason(dir) {
 }
 
 // ============================================================
+// 真 3D 石徑（山門 → 石拱橋 → 中軸主路 → 大雄寶殿前石階）
+// 程序化建模：石板路 + 石拱橋(高差) + 山門門柱(可遮擋) + 殿前石階(高差)
+// 疊加在四季貼圖上，人物腳底隨路面高度變化
+// ============================================================
+const stonePathGroup = new THREE.Group();
+scene.add(stonePathGroup);
+
+// 路面高度函數：給定世界座標 (x, z)，回傳該處石徑路面高度 y
+// 供老和尚行走時把腳底貼到路面（腳隨 3D 路面高度變化）
+function pathGroundY(x, z) {
+  // 1) 石拱橋橋面：橋中心附近抬高（拱形），橋跨約 z 7.5~8.5
+  const bridgeCX = -2.5, bridgeCZ = 7.95;
+  const bridgeHalfLen = 1.1, bridgeHalfW = 0.9;
+  if (Math.abs(z - bridgeCZ) < bridgeHalfLen && Math.abs(x - bridgeCX) < bridgeHalfW) {
+    // 拱形：橋中心最高，兩端落地
+    const t = (z - bridgeCZ) / bridgeHalfLen;  // -1..1
+    return 0.55 * (1 - t * t);  // 拱高 0.55
+  }
+  // 2) 殿前石階：從台階底(z≈-2.8)逐級升到大殿平台(z≈-4.2)，高差約 1.2
+  const stairZ0 = -2.75, stairZ1 = -4.25, stairTopY = 1.2;
+  if (z <= stairZ0 && z >= stairZ1 && Math.abs(x - (-0.3)) < 2.4) {
+    const t = (stairZ0 - z) / (stairZ0 - stairZ1);  // 0..1
+    return stairTopY * t;
+  }
+  // 3) 其餘平地：0
+  return 0;
+}
+
+// ---- 石板路材質 ----
+const stoneMat = () => new THREE.MeshStandardMaterial({
+  color: 0xb9b2a2, roughness: 0.92, metalness: 0.0,
+});
+const stoneDarkMat = () => new THREE.MeshStandardMaterial({
+  color: 0x8f8878, roughness: 0.95, metalness: 0.0,
+});
+const pillarMat = () => new THREE.MeshStandardMaterial({
+  color: 0x6a4a32, roughness: 0.8, metalness: 0.0,
+});
+
+// ---- 中軸石板路：沿道路中心線鋪一片片石板 ----
+// 中心線折點（世界座標 x,z），對齊四季貼圖主路
+const PATH_CENTERLINE = [
+  { x: -6.27, z: 11.83 },  // 山門外
+  { x: -5.0,  z: 10.4 },
+  { x: -4.12, z: 8.50 },   // 橋西端
+  { x: -2.55, z: 7.95 },   // 橋中心(拱頂)
+  { x: -1.18, z: 7.52 },   // 橋東端
+  { x: -1.18, z: 6.34 },
+  { x: -1.18, z: 3.80 },
+  { x: -1.37, z: 2.23 },
+  { x: -0.98, z: 0.67 },
+  { x: -0.78, z: -0.90 },
+  { x: -0.39, z: -2.08 },  // 殿前廣場
+  { x: -0.30, z: -2.78 },  // 台階底
+  { x: -0.30, z: -4.25 },  // 大殿平台
+];
+
+// 沿中心線鋪石板（每片石板垂直於走向、貼地）
+function buildStonePath() {
+  const step = 0.55;       // 每片石板間距
+  const width = 0.9;       // 路寬
+  for (let i = 0; i < PATH_CENTERLINE.length - 1; i++) {
+    const a = PATH_CENTERLINE[i];
+    const b = PATH_CENTERLINE[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    const count = Math.max(1, Math.round(len / step));
+    for (let j = 0; j < count; j++) {
+      const t = j / count;
+      const cx = a.x + dx * t;
+      const cz = a.z + dz * t;
+      const y = pathGroundY(cx, cz);
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.06, step * 0.9),
+        stoneMat()
+      );
+      slab.position.set(cx, y - 0.03, cz);
+      // 石板朝向走向
+      slab.rotation.y = Math.atan2(dx, dz);
+      slab.receiveShadow = true; slab.castShadow = true;
+      stonePathGroup.add(slab);
+    }
+  }
+}
+buildStonePath();
+
+// ---- 石拱橋：拱形橋身 + 兩側欄杆 ----
+function buildBridge() {
+  const cx = -2.55, cz = 7.95;
+  const bridge = new THREE.Group();
+  bridge.position.set(cx, 0, cz);
+
+  // 橋面（拱形，用多段 Box 拼成拱）
+  const archSegs = 9, archLen = 2.2, archW = 1.5, archH = 0.55;
+  for (let i = 0; i < archSegs; i++) {
+    const t = (i / (archSegs - 1)) - 0.5;  // -0.5..0.5
+    const seg = new THREE.Mesh(
+      new THREE.BoxGeometry(archW, 0.12, archLen / archSegs * 1.05),
+      stoneMat()
+    );
+    const y = archH * (1 - (t * 2) * (t * 2));
+    seg.position.set(0, y, t * archLen);
+    seg.receiveShadow = true; seg.castShadow = true;
+    bridge.add(seg);
+  }
+  // 欄杆（兩側低矮石欄，兼作可遮擋人物的構件）
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.45, archLen),
+      stoneDarkMat()
+    );
+    rail.position.set(sx * (archW / 2), 0.35 + 0.45, 0);
+    rail.receiveShadow = true; rail.castShadow = true;
+    bridge.add(rail);
+    // 欄杆柱
+    for (let k = 0; k <= 4; k++) {
+      const t = (k / 4) - 0.5;
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.5, 0.14),
+        stoneDarkMat()
+      );
+      post.position.set(sx * (archW / 2), 0.35 + 0.2, t * archLen);
+      post.castShadow = true;
+      bridge.add(post);
+    }
+  }
+  stonePathGroup.add(bridge);
+}
+buildBridge();
+
+// ---- 山門門樓：兩根立柱（可遮擋人物）+ 橫樑 ----
+function buildGate() {
+  const gx = -6.27, gz = 11.83;
+  const gate = new THREE.Group();
+  gate.position.set(gx, 0, gz);
+  // 門洞朝東南，門樓整體略轉
+  gate.rotation.y = Math.PI * 0.75;
+
+  // 兩根立柱（粗，可遮擋人物）
+  for (const sx of [-1, 1]) {
+    const col = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 2.4, 0.28),
+      pillarMat()
+    );
+    col.position.set(sx * 1.0, 1.2, 0);
+    col.castShadow = true; col.receiveShadow = true;
+    gate.add(col);
+  }
+  // 橫樑（門楣）
+  const beam = new THREE.Mesh(
+    new THREE.BoxGeometry(2.4, 0.28, 0.32),
+    pillarMat()
+  );
+  beam.position.set(0, 2.4, 0);
+  beam.castShadow = true; beam.receiveShadow = true;
+  gate.add(beam);
+  stonePathGroup.add(gate);
+}
+buildGate();
+
+// ---- 大雄寶殿前石階（高差，逐級抬升）----
+function buildTempleStairs() {
+  const sx0 = -0.30, sz0 = -2.75, sz1 = -4.25, topY = 1.2;
+  const steps = 6;
+  const stairW = 4.8;
+  for (let i = 0; i < steps; i++) {
+    const t0 = i / steps, t1 = (i + 1) / steps;
+    const z0 = sz0 + (sz1 - sz0) * t0;
+    const z1 = sz0 + (sz1 - sz0) * t1;
+    const y0 = topY * t0, y1 = topY * t1;
+    const zc = (z0 + z1) / 2;
+    const depth = Math.abs(z1 - z0);
+    const h = y1 - y0;
+    // 每級台階：水平面 + 立面
+    const tread = new THREE.Mesh(
+      new THREE.BoxGeometry(stairW, 0.1, depth),
+      stoneMat()
+    );
+    tread.position.set(sx0, y1 - 0.05, zc);
+    tread.receiveShadow = true; tread.castShadow = true;
+    stonePathGroup.add(tread);
+    const riser = new THREE.Mesh(
+      new THREE.BoxGeometry(stairW, h, 0.12),
+      stoneDarkMat()
+    );
+    riser.position.set(sx0, y0 + h / 2, z0);
+    riser.castShadow = true;
+    stonePathGroup.add(riser);
+  }
+}
+buildTempleStairs();
+
+// ============================================================
 // 香爐（大雄寶殿前）—— 青銅鼎式，空爐邏輯
 // 程序化建模：鼓腹圓爐身 + 三足（獸面足）+ 一對沖天耳 + 蓮瓣基座
 // ============================================================
@@ -417,6 +610,8 @@ gltfLoader.load(
     collectElderMeshes();   // 收集 mesh 供 raycast 檢測
     elderModel.visible = false;   // 先隱藏，等 enterOverview 判定 45% 機率後再決定顯隱，避免加載完成瞬間閃現
     hideLoading();
+    // 模型就緒後再判定 45% 機率（修復「載入慢於 500ms 時跳過相遇判定」的問題）
+    enterOverview();
   },
   (xhr) => {
     // total 可能為 0 或壓縮後讀取數值不準，clamp 到 0–100 避免顯示超 100%
@@ -719,7 +914,8 @@ function enterOverview() {
   elderPresent = roll < 0.45;
   if (elderPresent) {
     // 遇見：把老和尚放到山門入口，再隨機走向一處相遇點
-    elderRoot.position.set(px(0.20), 0, pz(0.90));
+    const spawnX = px(0.20), spawnZ = pz(0.90);
+    elderRoot.position.set(spawnX, pathGroundY(spawnX, spawnZ), spawnZ);
     if (elderModel) elderModel.visible = true;
     showToast('老和尚在寺中');
     spawnElderAtRandom();   // 抽一處出現
@@ -892,6 +1088,8 @@ function animate() {
       const z = walkState.from.z + (walkState.to.z - walkState.from.z) * ease;
       elderRoot.position.x = x;
       elderRoot.position.z = z;
+      // 腳底貼到 3D 路面高度（石徑/橋/台階）
+      elderRoot.position.y = pathGroundY(x, z);
 
       // 步伐節奏：上下起伏 + 左右搖擺（模擬邁步）
       walkState.bobPhase += 0.16;
@@ -912,6 +1110,8 @@ function animate() {
       }
     } else {
       // ===== 待機（站立） =====
+      // 腳底貼到 3D 路面高度
+      elderRoot.position.y = pathGroundY(elderRoot.position.x, elderRoot.position.z);
       // 呼吸：身體整體輕微上下（幅度加大到可見，避免死板立正）
       const breathe = Math.sin(t * 1.4) * 0.05;
       elderModel.position.y = groundY + breathe;
@@ -935,13 +1135,8 @@ window.addEventListener('resize', () => {
 });
 
 // 初始：進入全寺總覽（判定一次 45% 機率，遇見才在山門出現）
-window.addEventListener('load', () => {
-  setTimeout(() => {
-    if (elderModel) {
-      enterOverview();   // 進入總覽，判定一次 45% 機率
-    }
-  }, 500);
-});
+// 已改為在 GLB 載入完成後呼叫 enterOverview（見 gltfLoader.load 回調），
+// 避免載入慢於 500ms 時跳過相遇判定。此處不再重複觸發。
 </script>
 </body>
 </html>
