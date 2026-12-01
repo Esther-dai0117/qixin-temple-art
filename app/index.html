@@ -129,6 +129,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { ElderGait } from './elder-gait.js';
 
 // ============================================================
 // 場景初始化
@@ -582,6 +583,7 @@ scene.add(elderRoot);
 
 const gltfLoader = new GLTFLoader();
 let elderModel = null;
+let elderGait;
 
 gltfLoader.load(
   '../characters/elder/3d/elder.glb',
@@ -607,11 +609,15 @@ gltfLoader.load(
     });
 
     elderRoot.add(elderModel);
+    elderGait = new ElderGait(elderRoot, elderModel);
+    // 注入地形高度：讓支撐腳與根節點隨真 3D 石徑/橋/台階的高度變化
+    elderGait.groundHeight = pathGroundY;
     collectElderMeshes();   // 收集 mesh 供 raycast 檢測
     elderModel.visible = false;   // 先隱藏，等 enterOverview 判定 45% 機率後再決定顯隱，避免加載完成瞬間閃現
     hideLoading();
     // 模型就緒後再判定 45% 機率（修復「載入慢於 500ms 時跳過相遇判定」的問題）
-    enterOverview();
+    if (!gaitReview) enterOverview();
+    else setupGaitReview();
   },
   (xhr) => {
     // total 可能為 0 或壓縮後讀取數值不準，clamp 到 0–100 避免顯示超 100%
@@ -631,64 +637,30 @@ gltfLoader.load(
 // ============================================================
 // 真 3D 轉身（模型 Y 軸旋轉，非貼圖旋轉）
 // 支持停在「正面 / 側面 / 背面」任意角度，供驗收側面輪廓
+// 轉身和走路共用腳步控制，一次只執行一種動作。
 // ============================================================
-let turning = false;
-
-// 把目標角度歸一到 [0, 2π)
-function normalizeAngle(a) {
-  a = a % (Math.PI * 2);
-  if (a < 0) a += Math.PI * 2;
-  return a;
+function rotateElderTo(target) {
+  if (!elderModel?.visible || !elderGait || elderGait.busy) return false;
+  resetElderIdle();
+  return elderGait.turn(target);
 }
 
-// 平滑旋轉到指定角度（可停在任意角度，含側面）
-function rotateElderTo(targetRad, dur = 900) {
-  if (!elderModel || turning) return;
-  turning = true;
-  const start = normalizeAngle(elderRoot.rotation.y);
-  const target = normalizeAngle(targetRad);
-  // 選最短旋轉方向
-  let delta = target - start;
-  if (delta > Math.PI) delta -= Math.PI * 2;
-  if (delta < -Math.PI) delta += Math.PI * 2;
-  const end = start + delta;
-  const t0 = performance.now();
-  function animateTurn(now) {
-    const t = Math.min((now - t0) / dur, 1);
-    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;  // easeInOutQuad
-    elderRoot.rotation.y = start + delta * ease;
-    if (t < 1) {
-      requestAnimationFrame(animateTurn);
-    } else {
-      elderRoot.rotation.y = end;
-      turning = false;
-    }
-  }
-  requestAnimationFrame(animateTurn);
-}
-
-// 轉身按鈕：按「正面 → 側面 → 背面 → 另一側 → 正面」循環，每步可停留
 const FACE_STEPS = [
   { label: '正面', rad: 0 },
   { label: '右側', rad: Math.PI / 2 },
   { label: '背面', rad: Math.PI },
   { label: '左側', rad: -Math.PI / 2 },
 ];
-let faceStepIndex = 0;
 function turnElder() {
-  if (!elderModel || turning) return;
-  faceStepIndex = (faceStepIndex + 1) % FACE_STEPS.length;
-  const step = FACE_STEPS[faceStepIndex];
-  rotateElderTo(step.rad);
-  setTimeout(() => showToast(`老和尚 · ${step.label}`), 500);
+  if (!elderModel?.visible || !elderGait || elderGait.busy) return;
+  const index = Math.round(elderRoot.rotation.y / (Math.PI / 2));
+  const step = FACE_STEPS[((index + 1) % 4 + 4) % 4];
+  if (rotateElderTo(step.rad)) showToast(`老和尚 · ${step.label}`);
 }
 
 // 側面按鈕：直接轉到右側面，驗收側面輪廓
 function turnElderSide() {
-  if (!elderModel || turning) return;
-  faceStepIndex = 1;  // 對齊到「右側」
-  rotateElderTo(Math.PI / 2);
-  setTimeout(() => showToast('老和尚 · 右側'), 500);
+  if (rotateElderTo(Math.PI / 2)) showToast('老和尚 · 右側');
 }
 
 // ============================================================
@@ -916,6 +888,8 @@ function enterOverview() {
     // 遇見：把老和尚放到山門入口，再隨機走向一處相遇點
     const spawnX = px(0.20), spawnZ = pz(0.90);
     elderRoot.position.set(spawnX, pathGroundY(spawnX, spawnZ), spawnZ);
+    resetElderIdle();
+    if (elderGait) elderGait.resetStance();
     if (elderModel) elderModel.visible = true;
     showToast('老和尚在寺中');
     spawnElderAtRandom();   // 抽一處出現
@@ -928,7 +902,7 @@ function enterOverview() {
 
 // 抽一處相遇點，讓老和尚沿道路走過去
 function spawnElderAtRandom() {
-  if (!elderModel || walkState.active) return;
+  if (!elderModel || !elderGait || elderGait.busy) return;
   const p = ENCOUNTER_POINTS[Math.floor(Math.random() * ENCOUNTER_POINTS.length)];
   currentSpawnId = p.id;
   const fromNode = nearestNode(elderRoot.position);
@@ -945,9 +919,8 @@ function spawnElderAtRandom() {
 
 // 「點他停留」：老和尚停下（若正在走）
 function stopElder() {
-  if (!elderModel) return;
-  if (walkState.active) {
-    stopWalk();
+  if (!elderModel?.visible || !elderGait) return;
+  if (elderGait.halt()) {
     showToast('老和尚停下');
   } else {
     showToast('老和尚已在此');
@@ -956,58 +929,67 @@ function stopElder() {
 
 // 繼續遊覽：老和尚走向下一處（模擬在寺中走動）
 function continueTouring() {
-  if (!elderModel || walkState.active) return;
+  if (!elderModel || !elderGait || elderGait.busy) return;
   if (!elderPresent) { showToast('今日緣分未至'); return; }
-  spawnElderAtRandom();
+  resetElderIdle();
+  if (elderGait.resume()) return;
+  if (gaitReview) {
+    const first = ROAD_3D.bridge;
+    const next = ROAD_3D.pool;
+    const start = elderRoot.position.clone();
+    const destination = start.distanceTo(next) < .1 ? ROAD_3D.bell : next;
+    startWalkPath(start.distanceTo(first) > .1 && start.z > first.z
+      ? [start, first, destination] : [start, destination]);
+  } else spawnElderAtRandom();
 }
 
 // ============================================================
-// 行走狀態（折線路徑）
+// 行走狀態由下半身骨架控制（ElderGait）
 // ============================================================
-const walkState = {
-  active: false,       // 是否在行走
-  waypoints: [],       // 折線路徑點（3D Vector3 列表）
-  segIndex: 0,         // 當前走第幾段
-  from: new THREE.Vector3(),
-  to: new THREE.Vector3(),
-  startTime: 0,
-  duration: 0,
-  bobPhase: 0,         // 步伐節奏相位
-};
-
-// 行走速度（單位/秒）
-const WALK_SPEED = 3.5;
-
-// 沿折線路徑行走（waypoints 為 3D Vector3 列表，含起點）
 function startWalkPath(waypoints) {
-  if (!elderModel || waypoints.length < 2) return;
-  walkState.active = true;
-  walkState.waypoints = waypoints.map(v => v.clone());
-  walkState.segIndex = 0;
-  walkState.bobPhase = 0;
-  beginSegment();
+  if (!elderModel?.visible || !elderGait || elderGait.busy) return;
+  resetElderIdle();
+  return elderGait.walk(waypoints);
 }
 
-// 開始走當前這一段
-function beginSegment() {
-  const wp = walkState.waypoints;
-  const i = walkState.segIndex;
-  walkState.from.copy(wp[i]);
-  walkState.to.copy(wp[i + 1]);
-  const dir = walkState.to.clone().sub(walkState.from);
-  const dist = dir.length();
-  walkState.startTime = performance.now();
-  walkState.duration = dist / WALK_SPEED * 1000;
-  walkState.bobPhase = 0;
-  // 朝向移動方向
-  const targetRotY = Math.atan2(dir.x, dir.z);
-  elderRoot.rotation.y = targetRotY;
-}
-
-function stopWalk() {
-  walkState.active = false;
-  faceStepIndex = 0;
-  elderRoot.rotation.y = 0;   // 停下恢復正面
+// ============================================================
+// 驗收模式（?gait-review=1）：固定路線（山門→溪橋→池岸），
+// 側面/斜前方鏡頭、慢放 ½、重走樣段、停留、跟隨鏡頭 + 補光
+// ============================================================
+const gaitReview = new URLSearchParams(location.search).get('gait-review') === '1';
+let reviewAngle = Math.PI / 2;
+const reviewLight = new THREE.DirectionalLight(0xffebd2, 1.1);
+function setupGaitReview() {
+  elderPresent = true;
+  elderModel.visible = true;
+  elderRoot.position.copy(ROAD_3D.gate);
+  elderGait.resetStance();
+  controls.enabled = false;
+  scene.add(reviewLight);
+  document.getElementById('toolbar').insertAdjacentHTML('afterend', `
+    <div id="gait-review-tools">
+      <button id="gait-side">側面鏡頭</button><button id="gait-front">斜前方</button>
+      <button id="gait-speed" aria-pressed="false">慢放 ½</button>
+      <button id="gait-reset">重走樣段</button><button id="gait-stop">停留</button>
+    </div>`);
+  document.getElementById('gait-side').onclick = () => { reviewAngle = Math.PI / 2; };
+  document.getElementById('gait-front').onclick = () => { reviewAngle = Math.PI / 4; };
+  document.getElementById('gait-speed').onclick = event => {
+    const slow = elderGait.rate === 1;
+    elderGait.rate = slow ? .5 : 1;
+    event.currentTarget.setAttribute('aria-pressed', String(slow));
+    event.currentTarget.textContent = slow ? '恢復原速' : '慢放 ½';
+  };
+  document.getElementById('gait-stop').onclick = stopElder;
+  document.getElementById('gait-reset').onclick = () => {
+    elderRoot.position.copy(ROAD_3D.gate);
+    const heading = ROAD_3D.bridge.clone().sub(ROAD_3D.gate);
+    elderRoot.rotation.y = Math.atan2(heading.x, heading.z);
+    resetElderIdle();
+    elderGait.resetStance();
+    continueTouring();
+  };
+  document.getElementById('gait-reset').click();
 }
 
 // ============================================================
@@ -1071,58 +1053,50 @@ function hideLoading() {
 // ============================================================
 // 渲染循環（含老和尚待機/行走動態）
 // ============================================================
-function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let elderIdleTime = 0;
 
-  if (elderModel) {
-    const t = performance.now() / 1000;
-    const groundY = elderModel.userData.groundY || 0;
+function resetElderIdle() {
+  elderIdleTime = 0;
+  elderModel.position.y = elderModel.userData.groundY;
+  elderModel.rotation.z = 0;
+}
 
-    if (walkState.active) {
-      // ===== 行走中（折線逐段） =====
-      const elapsed = performance.now() - walkState.startTime;
-      const k = Math.min(elapsed / walkState.duration, 1);
-      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;  // easeInOut
-      const x = walkState.from.x + (walkState.to.x - walkState.from.x) * ease;
-      const z = walkState.from.z + (walkState.to.z - walkState.from.z) * ease;
-      elderRoot.position.x = x;
-      elderRoot.position.z = z;
-      // 腳底貼到 3D 路面高度（石徑/橋/台階）
-      elderRoot.position.y = pathGroundY(x, z);
-
-      // 步伐節奏：上下起伏 + 左右搖擺（模擬邁步）
-      walkState.bobPhase += 0.16;
-      const stepBob = Math.abs(Math.sin(walkState.bobPhase)) * 0.05;   // 邁步起伏
-      const stepSway = Math.sin(walkState.bobPhase) * 0.04;            // 身體左右擺
-      elderModel.position.y = groundY + stepBob;
-      elderModel.rotation.z = stepSway;
-      elderModel.rotation.x = Math.sin(walkState.bobPhase) * 0.03;     // 微微前傾
-
-      if (k >= 1) {
-        // 這一段走完：進入下一段，或全部走完停下
-        walkState.segIndex++;
-        if (walkState.segIndex < walkState.waypoints.length - 1) {
-          beginSegment();   // 轉彎銜接下一段
-        } else {
-          stopWalk();
-        }
-      }
-    } else {
-      // ===== 待機（站立） =====
-      // 腳底貼到 3D 路面高度
-      elderRoot.position.y = pathGroundY(elderRoot.position.x, elderRoot.position.z);
-      // 呼吸：身體整體輕微上下（幅度加大到可見，避免死板立正）
-      const breathe = Math.sin(t * 1.4) * 0.05;
-      elderModel.position.y = groundY + breathe;
-      // 左右搖晃（站立微晃，幅度加到肉眼可感知）
-      const sway = Math.sin(t * 0.7) * 0.06;
-      elderModel.rotation.z = sway;
-      // 輕微前後重心移（點頭式微動）
-      elderModel.rotation.x = Math.sin(t * 0.5) * 0.02;
-    }
+function updateElderMotion(delta) {
+  if (!elderModel?.visible || !elderGait) return;
+  if (elderGait.busy) {
+    elderGait.update(delta);
+    return;
   }
+  // 待機時腳底貼到 3D 路面高度（石徑/橋/台階）
+  elderRoot.position.y = pathGroundY(elderRoot.position.x, elderRoot.position.z);
+  if (reducedMotion.matches) {
+    if (elderIdleTime > 0) resetElderIdle();
+    return;
+  }
+  // Render-only motion at the model root. Leave the settled skeleton and
+  // the route root alone so the next step starts from the same contacts.
+  elderIdleTime += delta;
+  const fade = Math.min(elderIdleTime / .8, 1);
+  elderModel.position.y = elderModel.userData.groundY + .012 * fade * (1 - Math.cos(elderIdleTime * 1.4));
+  elderModel.rotation.z = .012 * fade * Math.sin(elderIdleTime * .95);
+}
 
+let previousFrame = performance.now();
+function animate(now = previousFrame) {
+  requestAnimationFrame(animate);
+  const delta = Math.min(.10, Math.max(0, (now - previousFrame) / 1000));
+  previousFrame = now;
+  updateElderMotion(delta);
+  if (gaitReview && elderModel?.visible) {
+    const angle = reviewAngle + elderRoot.rotation.y;
+    const target = elderRoot.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+    camera.position.copy(target).add(new THREE.Vector3(Math.sin(angle) * 6, 1.55, Math.cos(angle) * 6));
+    camera.lookAt(target);
+    reviewLight.position.copy(camera.position);
+    reviewLight.target.position.copy(target);
+    reviewLight.target.updateMatrixWorld();
+  } else controls.update();
   renderer.render(scene, camera);
 }
 animate();
