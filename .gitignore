@@ -1,6 +1,7 @@
-# Blender 建模脚本的导出产物：工程文件（.blend）不入库；渲染图 PNG 与 GLB 入库供巡检
-out_temple/*.blend
-out_temple/*.blend1
+# Blender 建模脚本的导出产物：渲染图 PNG、GLB、.blend 工程文件均入库供巡检/继续编辑
+# （如需排除 .blend 可取消下面两行注释）
+# out_temple/*.blend
+# out_temple/*.blend1
 
 # Python 缓存
 __pycache__/
