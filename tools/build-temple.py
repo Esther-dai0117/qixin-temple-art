@@ -383,16 +383,17 @@ def build_pavilion(name, size, height, loc, col_name='亭樓'):
 # ============================================================
 # 4. 地形（依山遞高）+ 地形高度取樣（與地形生成同一套公式）
 # ============================================================
-SIZE_X = 40.0
-SIZE_Y = 48.0
-MAX_H = 6.0
+SIZE_X = 64.0
+SIZE_Y = 64.0
+MAX_H = 12.0
 
 def terrain_height(x, y):
     """地形表面高度（確定性，與 build_terrain 用同一公式，供建築落腳取樣）。"""
-    slope = (y / SIZE_Y + 0.5) * MAX_H * 0.55                      # 北高南低
-    ridge = math.exp(-(x * x) / 60.0) * 1.2                        # 中軸微隆起
+    t = (y / SIZE_Y + 0.5)                        # 歸一化 [0,1]，南端 0、北端 1
+    slope = t * MAX_H                             # 依山遞高（坡度拉滿，南北高差≈MAX_H）
+    ridge = math.exp(-(x * x) / 60.0) * 1.2       # 中軸微隆起（主殿最高）
     noise = (0.4 + 0.3 * math.sin(x * 0.7 + 1.3) * math.cos(y * 0.6 + 2.1)
-             + 0.1 * math.sin((x + y) * 0.5))                      # 確定性起伏（範圍≈0~0.8）
+             + 0.1 * math.sin((x + y) * 0.5))     # 確定性起伏（範圍≈0~0.8）
     return slope + ridge + noise
 
 def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
@@ -455,38 +456,38 @@ def build_scene():
         return g
 
     # ---- 放生池（圓形，不旋轉）----
-    build_pond((0, -10, place(0, -10)), r=4.0)
+    build_pond((0, -18, place(0, -18)), r=4.0)
 
     # ---- 鐘樓 / 鼓樓（分列放生池兩側，錯位 + 微旋）----
-    settle(build_pavilion, 'bell_tower', -6.0, -10.0, -0.8, 0.4, -6, size=2.2, height=2.6, col_name='建築')
-    settle(build_pavilion, 'drum_tower', 6.5, -8.5, 0.7, -0.5, 7, size=2.2, height=2.3, col_name='建築')
+    settle(build_pavilion, 'bell_tower', -9.0, -18.0, -1.0, 0.5, -6, size=2.2, height=2.6, col_name='建築')
+    settle(build_pavilion, 'drum_tower', 9.0, -16.0, 1.0, -0.5, 7, size=2.2, height=2.3, col_name='建築')
 
-    # ---- 中正主軸（X≈0，由南向北依山遞高）----
-    settle(build_hall, 'maitreya',  0, -4,  0.5, -0.3, -4, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-    settle(build_hall, 'yuhua',     0,  1, -0.4,  0.4,  5, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
-    settle(build_hall, 'main_hall', 0,  6,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
+    # ---- 中正主軸（X≈0，由南向北依山遞高，間距拉開）----
+    settle(build_hall, 'maitreya',  0, -11,  0.6, -0.4, -4, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'yuhua',     0,  -2, -0.5,  0.5,  5, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
+    settle(build_hall, 'main_hall', 0,   7,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
            col_name='建築', double_roof=True, n_cols=5)
-    settle(build_hall, 'yaoshi',    0, 11,  0.6,  0.5, -3, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
-    settle(build_hall, 'guanyin',   0, 15, -0.5,  0.3,  4, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
+    settle(build_hall, 'yaoshi',    0,  16,  0.8,  0.6, -3, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
+    settle(build_hall, 'guanyin',   0,  24, -0.6,  0.4,  4, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
 
-    # ---- 西軸（X≈-9）----
-    settle(build_hall, 'anyang',   -9, -6, -1.2,  0.5, -7, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-    settle(build_hall, 'sansheng', -9, -1,  0.7, -0.6,  6, w=4.5, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
-    settle(build_hall, 'luohan',   -9,  3, -0.8,  0.6, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
-    settle(build_hall, 'library',  -9,  8,  0.5,  0.4,  4, w=6.0, d=4.0, h_wall=2.8, h_eave=3.6, h_ridge=5.2, col_name='建築')
+    # ---- 西軸（X≈-17）----
+    settle(build_hall, 'anyang',   -17, -13, -1.4,  0.6, -7, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'sansheng', -17,  -5,  0.8, -0.7,  6, w=4.5, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
+    settle(build_hall, 'luohan',   -17,   3, -1.0,  0.7, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
+    settle(build_hall, 'library',  -17,  11,  0.6,  0.5,  4, w=6.0, d=4.0, h_wall=2.8, h_eave=3.6, h_ridge=5.2, col_name='建築')
 
-    # ---- 東一軸（X≈+9）----
-    settle(build_hall, 'juxian',    9, -3,  0.6,  0.5,  6, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-    settle(build_hall, 'fangzhang', 9,  2, -0.6,  0.4, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
-    settle(build_pavilion, 'yingta', 9, 6,  0.7,  0.6,  4, size=2.4, height=3.4, col_name='建築')
+    # ---- 東一軸（X≈+14）----
+    settle(build_hall, 'juxian',    14, -9,  0.7,  0.6,  6, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'fangzhang', 14, -1, -0.7,  0.5, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
+    settle(build_pavilion, 'yingta', 14,  7,  0.8,  0.7,  4, size=2.4, height=3.4, col_name='建築')
 
-    # ---- 東二軸（X≈+15）----
-    settle(build_hall, 'like',   15, -3,  0.6, -0.6, -6, w=4.0, d=3.0, h_wall=2.0, h_eave=2.6, h_ridge=3.8, col_name='建築')
-    settle(build_hall, 'dache',  15,  1, -0.7,  0.5,  5, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-    settle(build_hall, 'xiuzhu', 15,  5,  0.8,  0.5, -4, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    # ---- 東二軸（X≈+23）----
+    settle(build_hall, 'like',   23, -7,  0.7, -0.7, -6, w=4.0, d=3.0, h_wall=2.0, h_eave=2.6, h_ridge=3.8, col_name='建築')
+    settle(build_hall, 'dache',  23,  1, -0.8,  0.6,  5, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'xiuzhu', 23,  9,  0.9,  0.6, -4, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
 
     # ---- 山門（朝東，東南入口，90° + 微偏 3°）----
-    settle(build_hall, 'gate', 16, -15, 0, 0, -87, w=6.0, d=2.6, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'gate', 22, -26, 0, 0, -87, w=6.0, d=2.6, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
 
     return terrain
 
@@ -507,8 +508,8 @@ def render_and_export(out_dir):
     c = (mn + mx) / 2
     dist = (mx - mn).length / 2 * 1.6
     DIRS = {
-        'front': (0, -1, 0.10),
-        'three_quarter': (0.7, -0.7, 0.45),
+        'front': (0, -1, 0.35),
+        'three_quarter': (0.7, -0.7, 0.55),
         'aerial': (0.6, -0.6, 1.1),
     }
     outs = []
