@@ -2,9 +2,9 @@
 """
 棲心聖境 · 國風寺院 3D 建模腳本（Blender bpy，可後台運行）
 
-用途：按「中軸對稱」構圖（參考 maps/guofeng-aerial-aligned-gate.png）程序化建模，
-      產出國風動漫風格的寺院建築群 —— 地形（依山遞高）＋ 中軸對稱建築
-      （山門 → 放生池/鐘鼓樓 → 大雄寶殿重檐歇山+斗拱 → 後方殿宇層層遞高）。
+用途：按「國清寺真實佈局」程序化建模 —— 五條南北縱軸、依山就勢層層遞高、
+      山門朝東、不對稱（非中軸對稱），產出國風動漫風格的寺院建築群。
+      參考 maps/guoqing-layout-reference.jpg（浙江天台國清寺實景）。
 
 運行方式（任一裝有 Blender 3.x/4.x/5.x 的機器）：
     blender --background --python build-temple.py
@@ -24,7 +24,6 @@ import bpy
 import bmesh
 import math
 import os
-import random
 from mathutils import Vector
 
 # ============================================================
@@ -97,20 +96,28 @@ def mat(name, color, rough=0.6, metal=0.0, trans=0.0, emit=None, emit_strength=1
     m.diffuse_color = (*color, 1.0)
     return m
 
-def box(name, dims, loc=(0, 0, 0), rot=(0, 0, 0), material=None, col_name=None):
+# 零件坐標統一為「相對 parent 的局部坐標」；parent 傳入後，loc 即局部坐標。
+def _link(ob, parent, loc, rot=(0, 0, 0)):
+    bpy.context.scene.collection.objects.link(ob)
+    if parent is not None:
+        ob.parent = parent
+    ob.location = loc
+    ob.rotation_euler = rot
+    return ob
+
+def box(name, dims, loc=(0, 0, 0), rot=(0, 0, 0), material=None, col_name=None, parent=None):
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=Vector(dims), verts=bm.verts)
     bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(name, me)
-    ob.location = loc; ob.rotation_euler = rot
-    bpy.context.scene.collection.objects.link(ob)
+    _link(ob, parent, loc, rot)
     if col_name: to_col(ob, col_name)
     if material: ob.data.materials.append(material)
     return ob
 
-def cyl(name, r, h, loc=(0, 0, 0), seg=24, material=None, col_name=None, rot=(0, 0, 0)):
+def cyl(name, r, h, loc=(0, 0, 0), seg=24, material=None, col_name=None, rot=(0, 0, 0), parent=None):
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     try:
@@ -121,21 +128,19 @@ def cyl(name, r, h, loc=(0, 0, 0), seg=24, material=None, col_name=None, rot=(0,
                               diameter1=r * 2, diameter2=r * 2, depth=h)
     bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(name, me)
-    ob.location = loc; ob.rotation_euler = rot
-    bpy.context.scene.collection.objects.link(ob)
+    _link(ob, parent, loc, rot)
     if col_name: to_col(ob, col_name)
     if material: ob.data.materials.append(material)
     return ob
 
-def cone(name, r1, r2, h, loc=(0, 0, 0), seg=24, material=None, col_name=None):
+def cone(name, r1, r2, h, loc=(0, 0, 0), seg=24, material=None, col_name=None, parent=None):
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg,
                           radius1=r1, radius2=r2, depth=h)
     bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(name, me)
-    ob.location = loc
-    bpy.context.scene.collection.objects.link(ob)
+    _link(ob, parent, loc, (0, 0, 0))
     if col_name: to_col(ob, col_name)
     if material: ob.data.materials.append(material)
     return ob
@@ -239,11 +244,12 @@ def make_materials():
 #    —— 國風建築核心構件
 # ============================================================
 def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
-                 loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None):
+                 loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None,
+                 parent=None):
     """
     歇山頂：正脊 + 四坡 + 飛檐上翹（四角/兩端檐口向上勾起）。
     w = X 向面寬，d = Y 向進深；h_eave 檐口高，h_ridge 正脊高。
-    loc 為屋頂底部中心（已含檐口高度基線）。
+    loc 為屋頂底部中心（相對 parent 的局部坐標，已含檐口高度基線）。
     """
     roof_mat = roof_mat or M_ROOF
     ridge_mat = ridge_mat or M_RIDGE
@@ -251,13 +257,11 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
     D = d + 2 * overhang
     hr = h_ridge - h_eave
 
-    # 用四坡頂近似歇山：前後坡 + 左右側坡
     hw, hd = W / 2, D / 2
     verts = [
         (-hw, -hd, 0), (hw, -hd, 0), (hw, 0, hr), (-hw, 0, hr),   # 前坡
         (hw, hd, 0), (-hw, hd, 0),                                  # 後坡
     ]
-    # 前坡(0-3) 後坡(4-5 + 2,3) 兩端山花
     faces = [
         (0, 1, 2, 3),        # 前坡
         (5, 4, 2, 3),        # 後坡
@@ -267,14 +271,13 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
     me.from_pydata(verts, [], faces)
     me.validate(); me.update()
     ob = bpy.data.objects.new(name + '_roof', me)
-    ob.location = (loc[0], loc[1], loc[2] + h_eave)
-    bpy.context.scene.collection.objects.link(ob)
+    _link(ob, parent, (loc[0], loc[1], loc[2] + h_eave))
     to_col(ob, col_name)
     ob.data.materials.append(roof_mat)
 
     # 正脊（金色，中央一條）
     ridge = box(name + '_ridge', (W * 0.9, 0.22, 0.28),
-                (loc[0], loc[1], loc[2] + h_ridge), (0, 0, 0), ridge_mat, col_name)
+                (loc[0], loc[1], loc[2] + h_ridge), (0, 0, 0), ridge_mat, col_name, parent)
 
     # 飛檐上翹：四個檐角各一個向上勾起的小翹角（錐形，略旋轉）
     for sx in (-1, 1):
@@ -282,28 +285,30 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
             tip = cone(name + f'_eave_{sx}_{sy}', 0.18, 0.05, eave_up * 2.2,
                        (loc[0] + sx * hw * 0.92, loc[1] + sy * hd * 0.92,
                         loc[2] + h_eave + eave_up * 0.5),
-                       8, roof_mat, col_name)
+                       8, roof_mat, col_name, parent)
             tip.rotation_euler = (sx * 0.7, sy * 0.7, 0)
     return ob
 
-def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None):
+def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None):
     """
     轉角斗拱：坐斗 + 兩層拱（十字交疊）+ 小升，國風屋簷下最醒目的木構。
+    loc 為相對 parent 的局部坐標。
     """
     wood_mat = wood_mat or M_WOOD
     g = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(g)
+    if parent is not None:
+        g.parent = parent
     g.location = loc
     to_col(g, col_name)
 
     # 坐斗（下方大方塊）
-    box(name + '_zuo', (0.28, 0.28, 0.24) if False else (0.28, 0.28, 0.20),
-        (0, 0, 0.10), (0, 0, 0), wood_mat, col_name)
+    box(name + '_zuo', (0.28, 0.28, 0.20), (0, 0, 0.10), (0, 0, 0), wood_mat, col_name, g)
     # 兩層拱：X 向拱 + Y 向拱（十字）
-    box(name + '_gong1', (0.6, 0.14, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name)
-    box(name + '_gong2', (0.14, 0.6, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name)
+    box(name + '_gong1', (0.6, 0.14, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name, g)
+    box(name + '_gong2', (0.14, 0.6, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name, g)
     # 上層小升
-    box(name + '_sheng', (0.20, 0.20, 0.12), (0, 0, 0.44), (0, 0, 0), wood_mat, col_name)
+    box(name + '_sheng', (0.20, 0.20, 0.12), (0, 0, 0.44), (0, 0, 0), wood_mat, col_name, g)
     g.scale = (scale, scale, scale)
     return g
 
@@ -313,7 +318,8 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None):
 def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                double_roof=False, n_cols=3):
     """
-    一座歇山殿宇。loc = 台基底面中心（z=地面標高）。
+    一座歇山殿宇。loc = 台基底面中心（z=地面標高，世界坐標）。
+    所有零件 parent 到定位空物體 g，loc 決定建築世界位置。
     double_roof=True 做重檐（主殿用）。
     """
     g = bpy.data.objects.new(name, None)
@@ -323,80 +329,80 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
 
     z = 0.0
     # 台基
-    box(name + '_base', (w + 0.8, d + 0.8, 0.6), (0, 0, 0.3), (0, 0, 0), M_STONE, col_name)
+    box(name + '_base', (w + 0.8, d + 0.8, 0.6), (0, 0, 0.3), (0, 0, 0), M_STONE, col_name, g)
     z = 0.6
     # 牆體（黃牆）
-    box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2), (0, 0, 0), M_WALL, col_name)
+    box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2), (0, 0, 0), M_WALL, col_name, g)
     # 正面朱柱（沿 X 向排列，貼前牆）
     for i in range(n_cols):
         x = -w / 2 + w * (i + 0.5) / n_cols
         cyl(name + f'_col{i}', 0.14, h_wall, (x, d / 2 + 0.04, z + h_wall / 2),
-            16, M_PILLAR, col_name)
+            16, M_PILLAR, col_name, parent=g)
     # 屋頂
     roof_h_eave = z + h_wall
     if double_roof:
-        # 下層檐（較寬、較矮）
         xieshan_roof(name, w + 0.8, d + 0.8, roof_h_eave, roof_h_eave + 0.7,
-                     loc=(0, 0, 0), col_name=col_name)
-        # 上層檐（較窄、較高，重檐）
+                     loc=(0, 0, 0), col_name=col_name, parent=g)
         xieshan_roof(name + '_upper', w * 0.66, d * 0.66,
                      roof_h_eave + 0.7, roof_h_eave + h_ridge, overhang=0.4,
-                     loc=(0, 0, 0), col_name=col_name)
+                     loc=(0, 0, 0), col_name=col_name, parent=g)
     else:
         xieshan_roof(name, w, d, roof_h_eave, roof_h_eave + h_ridge,
-                     loc=(0, 0, 0), col_name=col_name)
+                     loc=(0, 0, 0), col_name=col_name, parent=g)
     # 斗拱（轉角四處，屋簷下）
     for sx in (-1, 1):
         for sy in (-1, 1):
             dougong(name + f'_dg_{sx}_{sy}',
                     (sx * (w / 2 - 0.1), sy * (d / 2 - 0.1), roof_h_eave),
-                    scale=0.9, col_name=col_name)
+                    scale=0.9, col_name=col_name, parent=g)
     return g
 
 def build_pavilion(name, size, height, loc, col_name='亭樓'):
-    """重檐亭（鐘樓/鼓樓用）：台基 + 立柱 + 下檐 + 攢尖頂。"""
+    """重檐亭（鐘樓/鼓樓/迎塔樓用）：台基 + 立柱 + 下檐 + 攢尖頂。"""
     g = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(g)
     g.location = loc
     to_col(g, col_name)
-    box(name + '_base', (size * 1.4, size * 1.4, 0.6), (0, 0, 0.3), (0, 0, 0), M_STONE, col_name)
+    box(name + '_base', (size * 1.4, size * 1.4, 0.6), (0, 0, 0.3), (0, 0, 0), M_STONE, col_name, g)
     for i in range(4):
         a = (i / 4) * math.tau + math.pi / 4
         cyl(name + f'_col{i}', 0.12, height,
             (math.cos(a) * size * 0.42, math.sin(a) * size * 0.42, 0.6 + height / 2),
-            12, M_PILLAR, col_name)
+            12, M_PILLAR, col_name, parent=g)
     # 下檐
     xieshan_roof(name + '_eave', size * 1.1, size * 1.1, 0.6 + height, 0.6 + height + 0.5,
-                 overhang=0.3, eave_up=0.3, loc=(0, 0, 0), col_name=col_name)
+                 overhang=0.3, eave_up=0.3, loc=(0, 0, 0), col_name=col_name, parent=g)
     # 攢尖頂（上層圓錐）
     cone(name + '_top', size * 0.55, 0.05, size * 0.8,
-         (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name)
+         (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, g)
     # 寶頂
-    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.85), 8, M_RIDGE, col_name)
+    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.85), 8, M_RIDGE, col_name, g)
     return g
 
 # ============================================================
-# 4. 地形（依山遞高）
+# 4. 地形（依山遞高）+ 地形高度取樣（與地形生成同一套公式）
 # ============================================================
-def build_terrain(size_x=40, size_y=48, max_h=6.0):
+SIZE_X = 40.0
+SIZE_Y = 48.0
+MAX_H = 6.0
+
+def terrain_height(x, y):
+    """地形表面高度（確定性，與 build_terrain 用同一公式，供建築落腳取樣）。"""
+    slope = (y / SIZE_Y + 0.5) * MAX_H * 0.55                      # 北高南低
+    ridge = math.exp(-(x * x) / 60.0) * 1.2                        # 中軸微隆起
+    noise = (0.4 + 0.3 * math.sin(x * 0.7 + 1.3) * math.cos(y * 0.6 + 2.1)
+             + 0.1 * math.sin((x + y) * 0.5))                      # 確定性起伏（範圍≈0~0.8）
+    return slope + ridge + noise
+
+def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     """起伏山勢地面：北側（後方）高、南側（山門）低，中軸兩側緩坡。"""
     sub = 64
     me = bpy.data.meshes.new('terrain')
     bm = bmesh.new()
     bmesh.ops.create_grid(bm, x_segments=sub, y_segments=sub, size=1.0)
     bmesh.ops.scale(bm, vec=Vector((size_x, size_y, 1.0)), verts=bm.verts)
-    # 位移：依 Y（北高南低）+ 中軸隆起 + 隨機微起伏
-    rnd = random.Random(7)
     for v in bm.verts:
-        x = v.co.x
-        y = v.co.y
-        # 北高南低：y 越大（越北）越高
-        slope = (y / size_y + 0.5) * max_h * 0.55
-        # 中軸微隆起（建築落腳更穩）
-        ridge = math.exp(-(x * x) / 60.0) * 1.2
-        # 隨機起伏
-        noise = rnd.uniform(0, 0.8)
-        v.co.z = slope + ridge + noise
+        v.co.z = terrain_height(v.co.x, v.co.y)
     bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new('terrain', me)
     bpy.context.scene.collection.objects.link(ob)
@@ -413,17 +419,17 @@ def build_pond(loc, r=4.0):
     bpy.context.scene.collection.objects.link(g)
     g.location = loc
     to_col(g, '水系')
-    cyl('pond_water', r, 0.3, (0, 0, 0.15), 40, M_WATER, '水系')
+    cyl('pond_water', r, 0.3, (0, 0, 0.15), 40, M_WATER, '水系', parent=g)
     # 石欄一圈
     for i in range(20):
         a = (i / 20) * math.tau
         box(f'pond_rail{i}', (0.2, 0.2, 0.7),
             (math.cos(a) * (r + 0.4), math.sin(a) * (r + 0.4), 0.35),
-            (0, 0, 0), M_STONE, '水系')
+            (0, 0, 0), M_STONE, '水系', g)
     return g
 
 # ============================================================
-# 6. 主場景
+# 6. 主場景（國清寺五軸佈局，依山遞高、山門朝東、不對稱）
 # ============================================================
 def build_scene():
     wipe()
@@ -433,22 +439,46 @@ def build_scene():
     sky(strength=1.1)
     sun('sun', power=3.0)
 
-    # 中軸對稱建築群（對稱軸 X=0，中軸沿 Y 由南向北 = -Y 到 +Y）
-    AXIS = 0.0
-    # 山門（南端）
-    build_hall('gate', 6.0, 2.6, 2.2, 2.8, 4.0, (AXIS, -16.0, 0), col_name='建築')
+    # 建築落腳：以地形取樣高度為 g 原點（台基底面貼地）。
+    # g.z = terrain_height(x, y) —— 台基底面中心在局部 z=0，底座稍下沉避免露縫。
+    def place(x, y, sink=0.0):
+        return terrain_height(x, y) - sink
+
+    # ---- 中正主軸（X=0，由南向北依山遞高）----
     # 放生池（山門正北）
-    build_pond((AXIS, -9.0, 0), r=4.0)
-    # 鐘樓 / 鼓樓（放生池兩側對稱）
-    build_pavilion('bell_tower', 2.2, 2.6, (5.2, -9.0, 0), col_name='建築')
-    build_pavilion('drum_tower', 2.2, 2.6, (-5.2, -9.0, 0), col_name='建築')
-    # 大雄寶殿（中軸核心，重檐）
-    build_hall('main_hall', 9.0, 6.0, 3.2, 4.2, 6.0, (AXIS, -3.0, 0.4),
+    build_pond((0, -10, place(0, -10)), r=4.0)
+    # 鐘樓 / 鼓樓（分列放生池兩側，略錯位不對稱）
+    build_pavilion('bell_tower', 2.2, 2.6, (-6.0, -10, place(-6.0, -10)), col_name='建築')
+    build_pavilion('drum_tower', 2.2, 2.3, (6.5, -8.5, place(6.5, -8.5)), col_name='建築')
+    # 彌勒殿 → 雨花殿
+    build_hall('maitreya', 5.0, 3.2, 2.2, 2.8, 4.0, (0, -4, place(0, -4)), col_name='建築')
+    build_hall('yuhua', 5.0, 3.2, 2.3, 2.9, 4.1, (0, 1, place(0, 1)), col_name='建築')
+    # 大雄寶殿（重檐）
+    build_hall('main_hall', 9.0, 6.0, 3.2, 4.2, 6.0, (0, 6, place(0, 6)),
                col_name='建築', double_roof=True, n_cols=5)
-    # 後方殿宇（依山遞高，兩座對稱配殿 + 中軸藏經閣）
-    build_hall('west_hall', 5.0, 3.6, 2.4, 3.2, 4.6, (5.5, 3.0, 0.9), col_name='建築')
-    build_hall('east_hall', 5.0, 3.6, 2.4, 3.2, 4.6, (-5.5, 3.0, 0.9), col_name='建築')
-    build_hall('library', 6.0, 4.0, 2.8, 3.6, 5.2, (AXIS, 8.0, 1.4), col_name='建築')
+    # 藥師殿 → 觀音殿（中軸後端，層層遞高）
+    build_hall('yaoshi', 6.0, 4.0, 2.6, 3.4, 4.8, (0, 11, place(0, 11)), col_name='建築')
+    build_hall('guanyin', 6.0, 4.0, 2.6, 3.4, 4.8, (0, 15, place(0, 15)), col_name='建築')
+
+    # ---- 西軸（X=-9）----
+    build_hall('anyang', 4.5, 3.2, 2.2, 2.8, 4.0, (-9, -6, place(-9, -6)), col_name='建築')
+    build_hall('sansheng', 4.5, 3.2, 2.3, 2.9, 4.1, (-9, -1, place(-9, -1)), col_name='建築')
+    build_hall('luohan', 5.0, 3.6, 2.4, 3.0, 4.4, (-9, 3, place(-9, 3)), col_name='建築')
+    build_hall('library', 6.0, 4.0, 2.8, 3.6, 5.2, (-9, 8, place(-9, 8)), col_name='建築')
+
+    # ---- 東一軸（X=+9）----
+    build_hall('juxian', 4.5, 3.2, 2.2, 2.8, 4.0, (9, -3, place(9, -3)), col_name='建築')
+    build_hall('fangzhang', 5.0, 3.6, 2.4, 3.0, 4.4, (9, 2, place(9, 2)), col_name='建築')
+    build_pavilion('yingta', 2.4, 3.4, (9, 6, place(9, 6)), col_name='建築')
+
+    # ---- 東二軸（X=+15）----
+    build_hall('like', 4.0, 3.0, 2.0, 2.6, 3.8, (15, -3, place(15, -3)), col_name='建築')
+    build_hall('dache', 4.5, 3.2, 2.2, 2.8, 4.0, (15, 1, place(15, 1)), col_name='建築')
+    build_hall('xiuzhu', 4.5, 3.2, 2.2, 2.8, 4.0, (15, 5, place(15, 5)), col_name='建築')
+
+    # ---- 山門（朝東，位於東南入口，旋轉 90° 面朝東）----
+    gate = build_hall('gate', 6.0, 2.6, 2.2, 2.8, 4.0, (16, -15, place(16, -15)), col_name='建築')
+    gate.rotation_euler = (0, 0, -math.pi / 2)  # 正面由 +Y（北）轉向 +X（東）
 
     return terrain
 
