@@ -375,9 +375,9 @@ def build_pavilion(name, size, height, loc, col_name='亭樓'):
                  overhang=0.3, eave_up=0.3, loc=(0, 0, 0), col_name=col_name, parent=g)
     # 攢尖頂（上層圓錐）
     cone(name + '_top', size * 0.55, 0.05, size * 0.8,
-         (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, g)
+         (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, parent=g)
     # 寶頂
-    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.85), 8, M_RIDGE, col_name, g)
+    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.85), 8, M_RIDGE, col_name, parent=g)
     return g
 
 # ============================================================
