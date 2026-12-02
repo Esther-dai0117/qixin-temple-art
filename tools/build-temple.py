@@ -3,7 +3,8 @@
 棲心聖境 · 國風寺院 3D 建模腳本（Blender bpy，可後台運行）
 
 用途：按「國清寺真實佈局」程序化建模 —— 五條南北縱軸、依山就勢層層遞高、
-      山門朝東、不對稱（非中軸對稱），產出國風動漫風格的寺院建築群。
+      山門朝東、不對稱（非中軸對稱）、彼此不平行不垂直、自然散落，
+      產出國風動漫風格的寺院建築群。
       參考 maps/guoqing-layout-reference.jpg（浙江天台國清寺實景）。
 
 運行方式（任一裝有 Blender 3.x/4.x/5.x 的機器）：
@@ -444,41 +445,48 @@ def build_scene():
     def place(x, y, sink=0.0):
         return terrain_height(x, y) - sink
 
-    # ---- 中正主軸（X=0，由南向北依山遞高）----
-    # 放生池（山門正北）
+    # 自然散落放置：五軸骨架保留，但每座建築在基準坐標上加小幅 dx/dy 偏移，
+    # 並繞 Z 軸微旋轉 rot°，使建築彼此不嚴格平行、不嚴格對齊，依山就勢自然錯落。
+    def settle(builder, name, bx, by, dx, dy, rot, **kw):
+        x, y = bx + dx, by + dy
+        g = builder(name, loc=(x, y, place(x, y)), **kw)
+        if rot:
+            g.rotation_euler = (0, 0, math.radians(rot))
+        return g
+
+    # ---- 放生池（圓形，不旋轉）----
     build_pond((0, -10, place(0, -10)), r=4.0)
-    # 鐘樓 / 鼓樓（分列放生池兩側，略錯位不對稱）
-    build_pavilion('bell_tower', 2.2, 2.6, (-6.0, -10, place(-6.0, -10)), col_name='建築')
-    build_pavilion('drum_tower', 2.2, 2.3, (6.5, -8.5, place(6.5, -8.5)), col_name='建築')
-    # 彌勒殿 → 雨花殿
-    build_hall('maitreya', 5.0, 3.2, 2.2, 2.8, 4.0, (0, -4, place(0, -4)), col_name='建築')
-    build_hall('yuhua', 5.0, 3.2, 2.3, 2.9, 4.1, (0, 1, place(0, 1)), col_name='建築')
-    # 大雄寶殿（重檐）
-    build_hall('main_hall', 9.0, 6.0, 3.2, 4.2, 6.0, (0, 6, place(0, 6)),
-               col_name='建築', double_roof=True, n_cols=5)
-    # 藥師殿 → 觀音殿（中軸後端，層層遞高）
-    build_hall('yaoshi', 6.0, 4.0, 2.6, 3.4, 4.8, (0, 11, place(0, 11)), col_name='建築')
-    build_hall('guanyin', 6.0, 4.0, 2.6, 3.4, 4.8, (0, 15, place(0, 15)), col_name='建築')
 
-    # ---- 西軸（X=-9）----
-    build_hall('anyang', 4.5, 3.2, 2.2, 2.8, 4.0, (-9, -6, place(-9, -6)), col_name='建築')
-    build_hall('sansheng', 4.5, 3.2, 2.3, 2.9, 4.1, (-9, -1, place(-9, -1)), col_name='建築')
-    build_hall('luohan', 5.0, 3.6, 2.4, 3.0, 4.4, (-9, 3, place(-9, 3)), col_name='建築')
-    build_hall('library', 6.0, 4.0, 2.8, 3.6, 5.2, (-9, 8, place(-9, 8)), col_name='建築')
+    # ---- 鐘樓 / 鼓樓（分列放生池兩側，錯位 + 微旋）----
+    settle(build_pavilion, 'bell_tower', -6.0, -10.0, -0.8, 0.4, -6, size=2.2, height=2.6, col_name='建築')
+    settle(build_pavilion, 'drum_tower', 6.5, -8.5, 0.7, -0.5, 7, size=2.2, height=2.3, col_name='建築')
 
-    # ---- 東一軸（X=+9）----
-    build_hall('juxian', 4.5, 3.2, 2.2, 2.8, 4.0, (9, -3, place(9, -3)), col_name='建築')
-    build_hall('fangzhang', 5.0, 3.6, 2.4, 3.0, 4.4, (9, 2, place(9, 2)), col_name='建築')
-    build_pavilion('yingta', 2.4, 3.4, (9, 6, place(9, 6)), col_name='建築')
+    # ---- 中正主軸（X≈0，由南向北依山遞高）----
+    settle(build_hall, 'maitreya',  0, -4,  0.5, -0.3, -4, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'yuhua',     0,  1, -0.4,  0.4,  5, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
+    settle(build_hall, 'main_hall', 0,  6,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
+           col_name='建築', double_roof=True, n_cols=5)
+    settle(build_hall, 'yaoshi',    0, 11,  0.6,  0.5, -3, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
+    settle(build_hall, 'guanyin',   0, 15, -0.5,  0.3,  4, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
 
-    # ---- 東二軸（X=+15）----
-    build_hall('like', 4.0, 3.0, 2.0, 2.6, 3.8, (15, -3, place(15, -3)), col_name='建築')
-    build_hall('dache', 4.5, 3.2, 2.2, 2.8, 4.0, (15, 1, place(15, 1)), col_name='建築')
-    build_hall('xiuzhu', 4.5, 3.2, 2.2, 2.8, 4.0, (15, 5, place(15, 5)), col_name='建築')
+    # ---- 西軸（X≈-9）----
+    settle(build_hall, 'anyang',   -9, -6, -1.2,  0.5, -7, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'sansheng', -9, -1,  0.7, -0.6,  6, w=4.5, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
+    settle(build_hall, 'luohan',   -9,  3, -0.8,  0.6, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
+    settle(build_hall, 'library',  -9,  8,  0.5,  0.4,  4, w=6.0, d=4.0, h_wall=2.8, h_eave=3.6, h_ridge=5.2, col_name='建築')
 
-    # ---- 山門（朝東，位於東南入口，旋轉 90° 面朝東）----
-    gate = build_hall('gate', 6.0, 2.6, 2.2, 2.8, 4.0, (16, -15, place(16, -15)), col_name='建築')
-    gate.rotation_euler = (0, 0, -math.pi / 2)  # 正面由 +Y（北）轉向 +X（東）
+    # ---- 東一軸（X≈+9）----
+    settle(build_hall, 'juxian',    9, -3,  0.6,  0.5,  6, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'fangzhang', 9,  2, -0.6,  0.4, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
+    settle(build_pavilion, 'yingta', 9, 6,  0.7,  0.6,  4, size=2.4, height=3.4, col_name='建築')
+
+    # ---- 東二軸（X≈+15）----
+    settle(build_hall, 'like',   15, -3,  0.6, -0.6, -6, w=4.0, d=3.0, h_wall=2.0, h_eave=2.6, h_ridge=3.8, col_name='建築')
+    settle(build_hall, 'dache',  15,  1, -0.7,  0.5,  5, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'xiuzhu', 15,  5,  0.8,  0.5, -4, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+
+    # ---- 山門（朝東，東南入口，90° + 微偏 3°）----
+    settle(build_hall, 'gate', 16, -15, 0, 0, -87, w=6.0, d=2.6, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
 
     return terrain
 
