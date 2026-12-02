@@ -188,7 +188,7 @@ def sky(sun_elevation=35.0, sun_rotation=135.0, strength=1.0):
     nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputWorld')
     bg = nt.nodes.new('ShaderNodeBackground')
-    bg.inputs['Color'].default_value = (0.42, 0.68, 0.92, 1.0)   # 明快天藍（國風淡彩）
+    bg.inputs['Color'].default_value = (0.30, 0.62, 0.90, 1.0)   # 明快天藍（國風淡彩，藍色更明確）
     bg.inputs['Strength'].default_value = 1.0
     nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
     return w
@@ -225,13 +225,13 @@ M_WOOD   = None   # 木構斗拱（深赭）
 
 def make_materials():
     global M_ROOF, M_RIDGE, M_PILLAR, M_WALL, M_STONE, M_WATER, M_WOOD
-    M_ROOF   = mat('M_roof',   '#5b5b66', rough=0.8)
-    M_RIDGE  = mat('M_ridge',  '#d2a94e', rough=0.5, metal=0.15)
-    M_PILLAR = mat('M_pillar', '#c0392b', rough=0.55)
-    M_WALL   = mat('M_wall',   '#e8d6a0', rough=0.85)
-    M_STONE  = mat('M_stone',  '#e0dcd0', rough=0.85)
-    M_WATER  = mat('M_water',  '#3f9b8f', rough=0.12, metal=0.1)
-    M_WOOD   = mat('M_wood',   '#7a5638', rough=0.7)
+    M_ROOF   = mat('M_roof',   '#3f4750', rough=0.75)   # 深青灰瓦（更沉稳、有對比）
+    M_RIDGE  = mat('M_ridge',  '#e6b84a', rough=0.45, metal=0.2)   # 明金正脊
+    M_PILLAR = mat('M_pillar', '#d43a2a', rough=0.5)    # 鮮朱紅柱
+    M_WALL   = mat('M_wall',   '#f0dfae', rough=0.85)   # 淡赭黃牆
+    M_STONE  = mat('M_stone',  '#e8e4d8', rough=0.85)   # 白石台基
+    M_WATER  = mat('M_water',  '#2f8f84', rough=0.1, metal=0.1)   # 青碧池水
+    M_WOOD   = mat('M_wood',   '#8a5a34', rough=0.65)   # 木構斗拱（暖赭）
 
 # ============================================================
 # 2. 歇山式屋頂（含飛檐上翹與斗拱）
@@ -273,14 +273,29 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
     ridge = box(name + '_ridge', (W * 0.9, 0.22, 0.28),
                 (loc[0], loc[1], loc[2] + h_ridge), (0, 0, 0), ridge_mat, col_name, parent)
 
-    # 飛檐上翹：四個檐角各一個向上勾起的小翹角（錐形，國風動漫感，翹角更明顯）
+    # 飛檐上翹：四個檐角各做一條金色的「翹脊」——
+    # 沿對角線方向、從檐口向斜上方高高翹起的長條，末端尖細上卷。
+    # 金色與深灰瓦形成強烈對比，遠看也能一眼看出飛檐卷翹。
     for sx in (-1, 1):
         for sy in (-1, 1):
-            tip = cone(name + f'_eave_{sx}_{sy}', 0.30, 0.05, eave_up * 3.0,
-                       (loc[0] + sx * hw * 0.98, loc[1] + sy * hd * 0.98,
-                        loc[2] + h_eave + eave_up * 0.7),
-                       8, roof_mat, col_name, parent)
-            tip.rotation_euler = (sx * 1.0, sy * 1.0, 0)
+            lx, ly = sx * hw, sy * hd
+            dgn = math.hypot(lx, ly)
+            tip_len = eave_up * 3.0                  # 翹脊向外延伸長度
+            tip_h = eave_up * 3.2                    # 翹脊末端上翹高度
+            ang = math.atan2(ly, lx)
+            # 翹脊主體：金色長條，從檐口斜向上翹起
+            wing = box(name + f'_wing_{sx}_{sy}', (tip_len, 0.26, 0.22),
+                       (loc[0] + lx * 0.80, loc[1] + ly * 0.80,
+                        loc[2] + h_eave + tip_h * 0.5),
+                       (0, 0, 0), ridge_mat, col_name, parent)
+            pitch = tip_h / tip_len
+            wing.rotation_euler = (sy * pitch, -sx * pitch, ang)
+            # 末端金色錐尖，強化「檐角卷起」
+            curl = cone(name + f'_curl_{sx}_{sy}', 0.16, 0.03, tip_h * 1.2,
+                        (loc[0] + lx * 1.06, loc[1] + ly * 1.06,
+                         loc[2] + h_eave + tip_h * 1.15),
+                        8, ridge_mat, col_name, parent)
+            curl.rotation_euler = (sy * 0.9, -sx * 0.9, 0)
     return ob
 
 def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None):
@@ -501,15 +516,25 @@ def render_and_export(out_dir):
         sc.eevee.taa_render_samples = 32
     except Exception:
         pass
+    # 色彩管理：用 Standard（無色彩變換，顏色 1:1 直出），避免 AgX/Filmic 把畫面灰化；
+    # 略提曝光讓畫面明快，色彩更飽和（國風淡彩感）。
+    try:
+        sc.view_settings.view_transform = 'Standard'
+    except Exception:
+        pass
+    try:
+        sc.view_settings.exposure = 0.15
+    except Exception:
+        pass
     sc.render.resolution_x, sc.render.resolution_y = 1600, 900
     sc.render.image_settings.file_format = 'PNG'
     mn, mx = bbox()
     c = (mn + mx) / 2
-    dist = (mx - mn).length / 2 * 1.6
+    dist = (mx - mn).length / 2 * 2.1          # 相機拉遠，天空在畫面佔比更大
     DIRS = {
-        'front': (0, -1, 0.35),
-        'three_quarter': (0.7, -0.7, 0.55),
-        'aerial': (0.6, -0.6, 1.1),
+        'front': (0, -1, 0.5),
+        'three_quarter': (0.7, -0.7, 0.7),
+        'aerial': (0.5, -0.5, 1.0),
     }
     outs = []
     for v, d in DIRS.items():
