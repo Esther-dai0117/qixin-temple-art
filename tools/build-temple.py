@@ -2,10 +2,8 @@
 """
 棲心聖境 · 國風寺院 3D 建模腳本（Blender bpy，可後台運行）
 
-用途：按「國清寺真實佈局」程序化建模 —— 五條南北縱軸、依山就勢層層遞高、
-      山門朝東、不對稱（非中軸對稱）、彼此不平行不垂直、自然散落，
-      產出國風動漫風格的寺院建築群。
-      參考 maps/guoqing-layout-reference.jpg（浙江天台國清寺實景）。
+用途：以 maps/guoqing-layout-reference.jpg 為參考，程序化生成國風寺院。
+      山門、放生池和中軸殿堂共線遞高，兩側建築依山勢錯落。
 
 運行方式（任一裝有 Blender 3.x/4.x/5.x 的機器）：
     blender --background --python build-temple.py
@@ -14,7 +12,7 @@
 產出（默認寫到腳本同級 ../out_temple/）：
     temple.glb            —— 單文件 GLB（含材質），供 Three.js 加載
     temple.blend          —— 可繼續編輯的工程
-    render_front.png / render_three_quarter.png / render_aerial.png —— 三張效果圖
+    render_aerial.png / render_gate.png / render_main_hall.png —— 三張效果圖
 
 依賴：僅 Blender 內建，無外部包、無插件、無 MCP。
 寫法遵循 Blender 5.x 官方最佳實踐：數據 API 優先、bpy.ops 用 temp_override 包裹、
@@ -203,15 +201,6 @@ def set_engine(realtime=True):
             continue
     return r.engine
 
-def bbox():
-    bpy.context.view_layer.update()
-    pts = [o.matrix_world @ Vector(c)
-           for o in bpy.context.scene.objects if o.type == 'MESH'
-           for c in o.bound_box]
-    mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-    mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-    return mn, mx
-
 # ============================================================
 # 1. 國風材質
 # ============================================================
@@ -226,7 +215,7 @@ M_WOOD   = None   # 木構斗拱（深赭）
 def make_materials():
     global M_ROOF, M_RIDGE, M_PILLAR, M_WALL, M_STONE, M_WATER, M_WOOD
     M_ROOF   = mat('M_roof',   '#3f4750', rough=0.75)   # 深青灰瓦（更沉稳、有對比）
-    M_RIDGE  = mat('M_ridge',  '#e6b84a', rough=0.45, metal=0.2)   # 明金正脊
+    M_RIDGE  = mat('M_ridge',  '#776856', rough=0.74)   # 明金正脊
     M_PILLAR = mat('M_pillar', '#d43a2a', rough=0.5)    # 鮮朱紅柱
     M_WALL   = mat('M_wall',   '#f0dfae', rough=0.85)   # 淡赭黃牆
     M_STONE  = mat('M_stone',  '#e8e4d8', rough=0.85)   # 白石台基
@@ -240,63 +229,55 @@ def make_materials():
 def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
                  loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None,
                  parent=None):
-    """
-    歇山頂：正脊 + 四坡 + 飛檐上翹（四角/兩端檐口向上勾起）。
-    w = X 向面寬，d = Y 向進深；h_eave 檐口高，h_ridge 正脊高。
-    loc 為屋頂底部中心（相對 parent 的局部坐標，已含檐口高度基線）。
-    """
+    """以連續曲面製作灰瓦斜坡、瓦壟、上翹檐角與兩端山牆。"""
     roof_mat = roof_mat or M_ROOF
     ridge_mat = ridge_mat or M_RIDGE
-    W = w + 2 * overhang
-    D = d + 2 * overhang
-    hr = h_ridge - h_eave
+    hw = w / 2 + overhang
+    hd = d / 2 + overhang
+    rise = min(h_ridge - h_eave, hd * 0.83)
+    bays = max(12, math.ceil(2 * hw / .29))
+    rows = 10
+    stride = 2 * bays + 1
+    verts = []
+    faces = []
 
-    hw, hd = W / 2, D / 2
-    verts = [
-        (-hw, -hd, 0), (hw, -hd, 0), (hw, 0, hr), (-hw, 0, hr),   # 前坡
-        (hw, hd, 0), (-hw, hd, 0),                                  # 後坡
-    ]
-    faces = [
-        (0, 1, 2, 3),        # 前坡
-        (5, 4, 2, 3),        # 後坡
-        (1, 4, 2), (0, 3, 5),  # 兩端（歇山山花，簡化為三角）
-    ]
+    # Each tile rib follows the pitch. The corner lift tapers into the roof.
+    for row in range(2 * rows + 1):
+        t = (row - rows) / rows
+        depth = abs(t)
+        for i in range(stride):
+            u = 2 * i / (stride - 1) - 1
+            narrowed_x = hw * (.79 + .21 * depth)
+            corner_lift = eave_up * (abs(u) ** 8) * (depth ** 4)
+            rib = .043 * (i % 2)
+            height = rise * (1 - depth) ** 1.28 + corner_lift + rib
+            verts.append((u * narrowed_x, t * hd, height))
+    for row in range(2 * rows):
+        for i in range(stride - 1):
+            n = row * stride + i
+            faces.append((n, n + 1, n + stride + 1, n + stride))
+    for i in (0, stride - 1):
+        gable = [row * stride + i for row in range(2 * rows + 1)]
+        for row in range(2 * rows + 1):
+            x, y, _ = verts[gable[row]]
+            verts.append((x, y, -.10))
+        base = len(verts) - len(gable)
+        for row in range(2 * rows):
+            side = (gable[row], gable[row + 1], base + row + 1, base + row)
+            faces.append(side if i == 0 else side[::-1])
+
     me = bpy.data.meshes.new(name + '_roof')
     me.from_pydata(verts, [], faces)
-    me.validate(); me.update()
+    me.update()
     ob = bpy.data.objects.new(name + '_roof', me)
     _link(ob, parent, (loc[0], loc[1], loc[2] + h_eave))
     to_col(ob, col_name)
     ob.data.materials.append(roof_mat)
-
-    # 正脊（金色，中央一條）
-    ridge = box(name + '_ridge', (W * 0.9, 0.22, 0.28),
-                (loc[0], loc[1], loc[2] + h_ridge), (0, 0, 0), ridge_mat, col_name, parent)
-
-    # 飛檐上翹：四個檐角各做一條金色的「翹脊」——
-    # 沿對角線方向、從檐口向斜上方高高翹起的長條，末端尖細上卷。
-    # 金色與深灰瓦形成強烈對比，遠看也能一眼看出飛檐卷翹。
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            lx, ly = sx * hw, sy * hd
-            dgn = math.hypot(lx, ly)
-            tip_len = eave_up * 3.0                  # 翹脊向外延伸長度
-            tip_h = eave_up * 3.2                    # 翹脊末端上翹高度
-            ang = math.atan2(ly, lx)
-            # 翹脊主體：金色長條，從檐口斜向上翹起
-            wing = box(name + f'_wing_{sx}_{sy}', (tip_len, 0.26, 0.22),
-                       (loc[0] + lx * 0.80, loc[1] + ly * 0.80,
-                        loc[2] + h_eave + tip_h * 0.5),
-                       (0, 0, 0), ridge_mat, col_name, parent)
-            pitch = tip_h / tip_len
-            wing.rotation_euler = (sy * pitch, -sx * pitch, ang)
-            # 末端金色錐尖，強化「檐角卷起」
-            curl = cone(name + f'_curl_{sx}_{sy}', 0.16, 0.03, tip_h * 1.2,
-                        (loc[0] + lx * 1.06, loc[1] + ly * 1.06,
-                         loc[2] + h_eave + tip_h * 1.15),
-                        8, ridge_mat, col_name, parent)
-            curl.rotation_euler = (sy * 0.9, -sx * 0.9, 0)
+    box(name + '_ridge', (hw * 1.60, .16, .16),
+        (loc[0], loc[1], loc[2] + h_eave + rise + .04),
+        (0, 0, 0), ridge_mat, col_name, parent)
     return ob
+
 
 def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None):
     """
@@ -325,7 +306,7 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None)
 # 3. 殿宇（台基 + 牆體 + 朱柱 + 歇山頂 + 斗拱）
 # ============================================================
 def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
-               double_roof=False, n_cols=3):
+               double_roof=False, n_cols=3, passage=False):
     """
     一座歇山殿宇。loc = 台基底面中心（z=地面標高，世界坐標）。
     所有零件 parent 到定位空物體 g，loc 決定建築世界位置。
@@ -337,19 +318,53 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
     to_col(g, col_name)
 
     z = 0.0
+    face = 1 if passage else -1
     # 台基
     box(name + '_base', (w + 0.8, d + 0.8, 0.6), (0, 0, 0.3), (0, 0, 0), M_STONE, col_name, g)
     z = 0.6
     # 牆體（黃牆）
-    box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2), (0, 0, 0), M_WALL, col_name, g)
+    if passage:
+        # Each pier is a separate solid. The opening is clear through both faces.
+        opening = 2.45
+        pier = (w - opening) / 2
+        for side in (-1, 1):
+            box(name + f'_pier_{side}', (pier, d, h_wall),
+                (side * (opening + pier) / 2, 0, z + h_wall / 2),
+                material=M_WALL, col_name=col_name, parent=g)
+        box(name + '_lintel', (opening + .25, d + .12, .32),
+            (0, 0, z + h_wall - .16), material=M_WOOD, col_name=col_name, parent=g)
+        mount_plaque(g, d/2 + .12, z + h_wall - .15, col_name)
+    else:
+        box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
+            material=M_WALL, col_name=col_name, parent=g)
+        # Recessed-looking timber door and openwork lattice panels sit just
+        # forward of the plaster, so they remain readable from the approach.
+        for i in range(n_cols):
+            x = -w / 2 + w * (i + .5) / n_cols
+            panel_w = w / n_cols * .73
+            box(name + f'_panel_{i}', (panel_w, .07, h_wall * .71),
+                (x, face*(d/2+.045), z+h_wall*.42), material=M_WOOD, col_name=col_name, parent=g)
+            box(name + f'_lattice_back_{i}', (panel_w*.83, .035, h_wall*.40),
+                (x,face*(d/2+.090),z+h_wall*.53), material=M_WALL, col_name=col_name, parent=g)
+            for k in range(-2,3):
+                box(name + f'_lattice_{i}_{k}', (.026,.044,h_wall*.40),
+                    (x+k*panel_w*.145,face*(d/2+.111),z+h_wall*.53), material=M_WOOD, col_name=col_name, parent=g)
+            for k in (-1,0,1):
+                box(name + f'_lattice_cross_{i}_{k}', (panel_w*.83,.046,.025),
+                    (x,face*(d/2+.117),z+h_wall*(.53+k*.105)), material=M_WOOD, col_name=col_name, parent=g)
+
     # 正面朱柱（沿 X 向排列，貼前牆，加粗外移更醒目）
     for i in range(n_cols):
         x = -w / 2 + w * (i + 0.5) / n_cols
-        cyl(name + f'_col{i}', 0.18, h_wall, (x, d / 2 + 0.10, z + h_wall / 2),
+        if passage and abs(x) < 1.24:
+            continue
+        cyl(name + f'_col{i}', 0.18, h_wall, (x,face*(d/2+.10),z+h_wall/2),
             16, M_PILLAR, col_name, parent=g)
     # 屋頂
     roof_h_eave = z + h_wall
     if double_roof:
+        box(name + '_upper_wall', (w * .64, d * .63, .83),
+            (0, 0, roof_h_eave + .30), (0, 0, 0), M_WOOD, col_name, g)
         xieshan_roof(name, w + 0.8, d + 0.8, roof_h_eave, roof_h_eave + 0.7,
                      loc=(0, 0, 0), col_name=col_name, parent=g)
         xieshan_roof(name + '_upper', w * 0.66, d * 0.66,
@@ -385,7 +400,7 @@ def build_pavilion(name, size, height, loc, col_name='亭樓'):
     cone(name + '_top', size * 0.55, 0.05, size * 0.8,
          (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, parent=g)
     # 寶頂
-    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.85), 8, M_RIDGE, col_name, parent=g)
+    cyl(name + '_finial', 0.06, size * 0.3, (0, 0, 0.6 + height + 0.5 + size * 0.89), 8, M_RIDGE, col_name, parent=g)
     return g
 
 # ============================================================
@@ -395,7 +410,7 @@ SIZE_X = 64.0
 SIZE_Y = 64.0
 MAX_H = 12.0
 
-def terrain_height(x, y):
+def natural_height(x, y):
     """地形表面高度（確定性，與 build_terrain 用同一公式，供建築落腳取樣）。"""
     t = (y / SIZE_Y + 0.5)                        # 歸一化 [0,1]，南端 0、北端 1
     slope = t * MAX_H                             # 依山遞高（坡度拉滿，南北高差≈MAX_H）
@@ -404,15 +419,82 @@ def terrain_height(x, y):
              + 0.1 * math.sin((x + y) * 0.5))     # 確定性起伏（範圍≈0~0.8）
     return slope + ridge + noise
 
+PADS = []
+PATH_TREADS = []
+
+def footprint(x, y, cx, cy, angle):
+    c, sn = math.cos(angle), math.sin(angle)
+    dx, dy = x-cx, y-cy
+    return dx*c+dy*sn, -dx*sn+dy*c
+
+def ground_height(x, y):
+    height = natural_height(x, y)
+    # Excavate the front creek bed before grading the banks.
+    creek_center = -36.0 + math.sin(x*.11)*.85
+    creek_weight = max(0,1-abs(y-creek_center)/3.45)
+    height -= 1.05*creek_weight**2
+    influence = 0.0
+    surface = height
+    for cx,cy,w,d,angle,level in (*PADS,*PATH_TREADS):
+        u,v = footprint(x,y,cx,cy,angle)
+        edge = max(abs(u)-w/2,abs(v)-d/2)
+        t = min(1,max(0,1-edge/1.15))
+        weight=t*t*(3-2*t)
+        if weight > influence:
+            influence,surface=weight,level
+    return height+(surface-height)*influence
+
+def grade_pad(name,x,y,w,d,angle=0):
+    c,sn=math.cos(angle),math.sin(angle)
+    elevations=[natural_height(x+u*c-v*sn,y+u*sn+v*c)
+                for u in (-w/2,0,w/2) for v in (-d/2,0,d/2)]
+    level=natural_height(x,y)
+    PADS.append((x,y,w+.65,d+.65,angle,level-.035))
+    bottom=min(level-.33,*elevations)-.24
+    # The retaining block has a real bearing face extending into the slope.
+    box(name+'_retaining',(w+.55,d+.55,level-bottom),(x,y,(level+bottom)/2),
+        (0,0,angle),M_STONE,'地形')
+    return level
+
+def mount_plaque(parent,y,z,layer):
+    box('qixin_plaque_stone',(2.52,.11,.61),(0,y,z),
+        material=M_STONE,col_name=layer,parent=parent)
+    path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','maps','plaque.png')
+    img=bpy.data.images.load(path,check_existing=True)
+    img.pack()
+    m=mat('M_plaque_calligraphy','#ffffff')
+    tree=m.node_tree
+    principled=next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    tex=tree.nodes.new('ShaderNodeTexImage')
+    tex.image=img
+    tree.links.new(tex.outputs['Color'],principled.inputs['Base Color'])
+    tree.links.new(tex.outputs['Alpha'],principled.inputs['Alpha'])
+    if hasattr(m,'surface_render_method'):
+        m.surface_render_method='DITHERED'
+    elif hasattr(m,'blend_method'):
+        m.blend_method='BLEND'
+    w=2.27
+    h=w*img.size[1]/img.size[0]
+    me=bpy.data.meshes.new('qixin_plaque_calligraphy')
+    me.from_pydata([(-w/2,0,-h/2),(w/2,0,-h/2),(w/2,0,h/2),(-w/2,0,h/2)],[],[(3,2,1,0)])
+    me.update()
+    uv=me.uv_layers.new()
+    uv_coords=((1,0),(0,0),(0,1),(1,1))
+    for loop in me.loops:
+        uv.data[loop.index].uv=uv_coords[loop.vertex_index]
+    ob=_link(bpy.data.objects.new('qixin_plaque_calligraphy',me),parent,(0,y+.061,z))
+    ob.data.materials.append(m)
+    to_col(ob,layer)
+
 def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     """起伏山勢地面：北側（後方）高、南側（山門）低，中軸兩側緩坡。"""
-    sub = 64
+    sub = 200
     me = bpy.data.meshes.new('terrain')
     bm = bmesh.new()
     bmesh.ops.create_grid(bm, x_segments=sub, y_segments=sub, size=1.0)
-    bmesh.ops.scale(bm, vec=Vector((size_x, size_y, 1.0)), verts=bm.verts)
+    bmesh.ops.scale(bm, vec=Vector((size_x*.55, size_y*.70, 1.0)), verts=bm.verts)
     for v in bm.verts:
-        v.co.z = terrain_height(v.co.x, v.co.y)
+        v.co.z = ground_height(v.co.x, v.co.y)
     bm.to_mesh(me); bm.free()
     # 平滑着色：消除地形面片明暗交錯的菱形格紋
     for p in me.polygons:
@@ -428,27 +510,120 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
 # 5. 放生池
 # ============================================================
 def build_pond(loc, r=4.0):
-    g = bpy.data.objects.new('pond', None)
-    bpy.context.scene.collection.objects.link(g)
-    g.location = loc
-    to_col(g, '水系')
-    cyl('pond_water', r, 0.3, (0, 0, 0.15), 40, M_WATER, '水系', parent=g)
-    # 石欄一圈
-    for i in range(20):
-        a = (i / 20) * math.tau
-        box(f'pond_rail{i}', (0.2, 0.2, 0.7),
-            (math.cos(a) * (r + 0.4), math.sin(a) * (r + 0.4), 0.35),
-            (0, 0, 0), M_STONE, '水系', g)
+    g=bpy.data.objects.new('pond',None)
+    _link(g,None,loc)
+    to_col(g,'水系')
+    box('pond_basin',(2*r+.6,1.5*r+.6,.28),(0,0,.14),material=M_STONE,col_name='水系',parent=g)
+    box('pond_water',(2*r,1.5*r,.05),(0,0,.29),material=M_WATER,col_name='水系',parent=g)
+    for side in (-1,1):
+        x,y=side*(r+.14),side*(.75*r+.14)
+        box(f'pond_long_rail_{side}',(.14,1.5*r,.15),(x,0,.68),material=M_STONE,col_name='水系',parent=g)
+        for i in range(-3,4):
+            box(f'pond_long_post_{side}_{i}',(.15,.15,.57),(x,i*.75,.48),material=M_STONE,col_name='水系',parent=g)
+        for i in (-3,-2,2,3):
+            box(f'pond_end_post_{side}_{i}',(.16,.16,.57),(i*.94,y,.48),material=M_STONE,col_name='水系',parent=g)
     return g
 
+def add_walk(name,points,width):
+    """Level treads and retaining depth, with the same elevations in the terrain mesh."""
+    station=0
+    for (ax,ay,az),(bx,by,bz) in zip(points,points[1:]):
+        dx,dy=bx-ax,by-ay
+        length=math.hypot(dx,dy)
+        if length<.02:
+            continue
+        steps=max(1,math.ceil(length/.46),math.ceil(abs(bz-az)/.17))
+        angle=math.atan2(-dx,dy)
+        for i in range(steps):
+            mid=(i+.5)/steps
+            x,y=ax+dx*mid,ay+dy*mid
+            top=az+(bz-az)*(i+1)/steps
+            bottom=min(natural_height(x,y)-.42,top-.48)
+            box(f'{name}_{station:03}',(width,length/steps+.035,top-bottom),
+                (x,y,(top+bottom)/2),(0,0,angle),M_STONE,'石徑')
+            PATH_TREADS.append((x,y,width+.28,length/steps+.16,angle,top-.29))
+            station+=1
+
+def build_forecourt(gate,pond_level,maitreya):
+    # The gate, pool and upper halls share a north–south centerline.
+    gx,gy,gz=gate.location
+    front=(gx,gy-2.1,gz+.60)
+    back=(gx,gy+2.1,gz+.60)
+    bridge_x,bridge_y=gx,-36.0
+    water=mat('M_creek','#698e90',rough=.36)
+    banks = []
+    for i in range(-31,32):
+        y = -36 + math.sin(i * .11) * .85
+        z = natural_height(i,y) - .54
+        banks.extend([(i,y-1.75,z),(i,y+1.75,z)])
+    creek = bpy.data.meshes.new('creek_surface')
+    creek.from_pydata(banks,[],[(i,i+2,i+3,i+1) for i in range(0,len(banks)-2,2)])
+    creek.update()
+    creek_obj = _link(bpy.data.objects.new('creek_surface',creek),None,(0,0,0))
+    creek_obj.data.materials.append(water)
+    to_col(creek_obj,'水系')
+    def bridge_level(offset):
+        return natural_height(bridge_x,bridge_y+offset)+.12+.98*(1-(offset/3.5)**2)
+    bridge=[(bridge_x,bridge_y+i*.5,bridge_level(i*.5)) for i in range(-7,8)]
+    deck_width=2.15
+    for i,(a,b) in enumerate(zip(bridge,bridge[1:])):
+        x,y,z=(sum(v)/2 for v in zip(a,b))
+        pitch=math.atan2(b[2]-a[2],b[1]-a[1])
+        box(f'fenggan_deck_{i}',(deck_width,.53,.27),(x,y,z-.13),(pitch,0,0),M_STONE,'石徑')
+        for side in (-1,1):
+            box(f'fenggan_rail_{side}_{i}',(.13,.53,.18),
+                (x+side*.99,y,z+.35),(pitch,0,0),M_STONE,'石徑')
+            if i%3==0:
+                box(f'fenggan_post_{side}_{i}',(.22,.24,.47),
+                    (x+side*.99,y,z+.22),material=M_STONE,col_name='石徑')
+    add_walk('approach_outer',[bridge[-1],front],1.9)
+    add_walk('approach_inner',[back,(gx,-21.8,pond_level+.31)],1.84)
+    edge=pond_level+.31
+    add_walk('pond_side_path',[
+        (0,-21.8,edge),(5.35,-21.8,edge),(5.35,-14.75,edge),
+        (3.6,-14.75,edge),(0,-14.75,edge)
+    ],1.42)
+    mx,my,mz=maitreya.location
+    add_walk('pond_to_front_hall',[(0,-14.75,pond_level+.31),(mx,my-2.17,mz+.60)],1.82)
+    # Low ochre walls and bamboo flank the gate approach.
+    for side in (-1,1):
+        y=gy+ .2
+        for i in range(7):
+            x=side*(3.38+i*.68)
+            h=natural_height(x,y)
+            box(f'approach_wall_{side}_{i}',(.72,.37,1.65),(x,y,h+.78),material=M_WALL,col_name='圍牆')
+            box(f'approach_wall_cap_{side}_{i}',(.73,.47,.14),(x,y,h+1.64),material=M_ROOF,col_name='圍牆')
+    bamboo=mat('M_bamboo','#4e693d',rough=.89)
+    leaves=mat('M_bamboo_leaf','#788d58',rough=.91)
+    for i in range(23):
+        x=(-1 if i%2 else 1)*(4.1+(i%9)*.62)
+        y=gy+1.3+(i%5)*.62
+        floor=natural_height(x,y)
+        h=1.75+(i%6)*.34
+        cyl(f'bamboo_{i}',.047,h,(x,y,floor+h/2),7,bamboo,'植被',rot=(.065,.04,0))
+        for j in range(3):
+            box(f'bamboo_leaf_{i}_{j}',(.63,.17,.07),
+                (x+.16,y,floor+h*(.60+j*.12)),(0,.27,i+j),leaves,'植被')
+    pavilion_x,pavilion_y=9.2,-30.8
+    base=grade_pad('hanshi',pavilion_x,pavilion_y,3,3)
+    build_pavilion('hanshi',2.3,2.2,(pavilion_x,pavilion_y,base),col_name='建築')
+    tx,ty=-12.3,-30.5
+    z=grade_pad('sui_pagoda',tx,ty,3.5,3.5)
+    for i in range(7):
+        r=1.5-i*.135
+        cyl(f'sui_tier_{i}',r,.64,(tx,ty,z+i*.84+.32),8,M_STONE,'建築')
+        cyl(f'sui_eave_{i}',r*1.19,.18,(tx,ty,z+i*.84+.72),8,M_ROOF,'建築')
+    cyl('sui_finial',.16,.71,(tx,ty,z+6.15),10,M_RIDGE,'建築')
+
 # ============================================================
-# 6. 主場景（國清寺五軸佈局，依山遞高、山門朝東、不對稱）
+# 6. 主場景（沿山遞高，山門與主殿共用中軸）
 # ============================================================
 def build_scene():
     wipe()
     make_materials()
 
-    terrain = build_terrain()
+    PADS.clear()
+    PATH_TREADS.clear()
     sky(strength=1.0)
     # 主光：偏南向照射正面（正面圖不再背光全黑）
     sun('sun', rot_deg=(50, 0, -40), power=3.5)
@@ -456,33 +631,31 @@ def build_scene():
     sun('fill', rot_deg=(65, 0, 170), power=1.6, angle=0.1, color=(1, 1, 1))
 
     # 建築落腳：以地形取樣高度為 g 原點（台基底面貼地）。
-    # g.z = terrain_height(x, y) —— 台基底面中心在局部 z=0，底座稍下沉避免露縫。
-    def place(x, y, sink=0.0):
-        return terrain_height(x, y) - sink
-
-    # 自然散落放置：五軸骨架保留，但每座建築在基準坐標上加小幅 dx/dy 偏移，
-    # 並繞 Z 軸微旋轉 rot°，使建築彼此不嚴格平行、不嚴格對齊，依山就勢自然錯落。
+    # 中軸建築共用 X=0，兩側建築依山勢微調位置與角度。
     def settle(builder, name, bx, by, dx, dy, rot, **kw):
         x, y = bx + dx, by + dy
-        g = builder(name, loc=(x, y, place(x, y)), **kw)
-        if rot:
-            g.rotation_euler = (0, 0, math.radians(rot))
+        angle=math.radians(rot)
+        w,d=(kw['w']+.8,kw['d']+.8) if 'w' in kw else (kw['size']+.55,kw['size']+.55)
+        ground=grade_pad(name,x,y,w,d,angle)
+        g=builder(name,loc=(x,y,ground),**kw)
+        g.rotation_euler=(0,0,angle)
         return g
 
-    # ---- 放生池（圓形，不旋轉）----
-    build_pond((0, -18, place(0, -18)), r=4.0)
+    # ---- 放生池----
+    pond_level=grade_pad('pond',0,-18,8.6,6.6)
+    build_pond((0,-18,pond_level),r=4.0)
 
     # ---- 鐘樓 / 鼓樓（分列放生池兩側，錯位 + 微旋）----
     settle(build_pavilion, 'bell_tower', -9.0, -18.0, -1.0, 0.5, -6, size=2.2, height=2.6, col_name='建築')
     settle(build_pavilion, 'drum_tower', 9.0, -16.0, 1.0, -0.5, 7, size=2.2, height=2.3, col_name='建築')
 
-    # ---- 中正主軸（X≈0，由南向北依山遞高，間距拉開）----
-    settle(build_hall, 'maitreya',  0, -11,  0.6, -0.4, -4, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-    settle(build_hall, 'yuhua',     0,  -2, -0.5,  0.5,  5, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
-    settle(build_hall, 'main_hall', 0,   7,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
+    # ---- 中正主軸（X=0，由南向北依山遞高，間距拉開）----
+    maitreya = settle(build_hall, 'maitreya',  0, -11,  0.0, -0.4, 0, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
+    settle(build_hall, 'yuhua',     0,  -2,  0.0,  0.5, 0, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
+    main = settle(build_hall, 'main_hall', 0,   7,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
            col_name='建築', double_roof=True, n_cols=5)
-    settle(build_hall, 'yaoshi',    0,  16,  0.8,  0.6, -3, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
-    settle(build_hall, 'guanyin',   0,  24, -0.6,  0.4,  4, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
+    settle(build_hall, 'yaoshi',    0,  16,  0.0,  0.6, 0, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
+    settle(build_hall, 'guanyin',   0,  24,  0.0,  0.4, 0, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
 
     # ---- 西軸（X≈-17）----
     settle(build_hall, 'anyang',   -17, -13, -1.4,  0.6, -7, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
@@ -500,10 +673,17 @@ def build_scene():
     settle(build_hall, 'dache',  23,  1, -0.8,  0.6,  5, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
     settle(build_hall, 'xiuzhu', 23,  9,  0.9,  0.6, -4, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
 
-    # ---- 山門（朝東，東南入口，90° + 微偏 3°）----
-    settle(build_hall, 'gate', 22, -26, 0, 0, -87, w=6.0, d=2.6, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
-
-    return terrain
+    # ---- 山門（南向，與放生池對齊）----
+    gate=settle(build_hall,'gate',0,-26,0,0,180,w=6.0,d=2.6,h_wall=2.8,h_eave=3.0,h_ridge=2.1,col_name='建築',passage=True)
+    build_forecourt(gate,pond_level,maitreya)
+    hx,hy,hz=main.location
+    # Follow the side of the lower halls, then enter the main court from its south steps.
+    add_walk('main_hall_approach', [
+        (3.6,-14.8,pond_level+.31),(4.7,-11,ground_height(4.7,-11)+.10),
+        (4.5,-4.2,ground_height(4.5,-4.2)+.13),(4.6,.1,ground_height(4.6,.1)+.15),
+        (hx,hy-6.0,hz-.42),(hx,hy-3.26,hz+.60)
+    ],1.85)
+    return build_terrain()
 
 # ============================================================
 # 7. 渲染 + 導出
@@ -512,49 +692,32 @@ def render_and_export(out_dir):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
     set_engine(realtime=True)
-    try:
-        sc.eevee.taa_render_samples = 32
-    except Exception:
-        pass
-    # 色彩管理：用 Standard（無色彩變換，顏色 1:1 直出），避免 AgX/Filmic 把畫面灰化；
-    # 略提曝光讓畫面明快，色彩更飽和（國風淡彩感）。
-    try:
-        sc.view_settings.view_transform = 'Standard'
-    except Exception:
-        pass
-    try:
-        sc.view_settings.exposure = 0.15
-    except Exception:
-        pass
-    sc.render.resolution_x, sc.render.resolution_y = 1600, 900
+    if hasattr(sc.eevee, 'taa_render_samples'):
+        sc.eevee.taa_render_samples = 8
+    sc.view_settings.view_transform = 'AgX' if bpy.app.version >= (4, 0, 0) else 'Standard'
+    sc.render.resolution_x, sc.render.resolution_y = 960, 780
+    sc.render.resolution_percentage = 100
     sc.render.image_settings.file_format = 'PNG'
-    mn, mx = bbox()
-    c = (mn + mx) / 2
-    dist = (mx - mn).length / 2 * 2.1          # 相機拉遠，天空在畫面佔比更大
-    DIRS = {
-        'front': (0, -1, 0.5),
-        'three_quarter': (0.7, -0.7, 0.7),
-        'aerial': (0.5, -0.5, 1.0),
-    }
-    outs = []
-    for v, d in DIRS.items():
-        dd = Vector(d).normalized()
-        tmp = cam('_tmp_' + v, c + dd * dist, c, lens=38)
-        p = os.path.join(out_dir, f'render_{v}.png')
-        sc.render.filepath = p
-        bpy.ops.render.render(write_still=True)
-        outs.append(p)
-        bpy.data.objects.remove(tmp, do_unlink=True)
 
-    # 導出 GLB
     glb_path = os.path.join(out_dir, 'temple.glb')
-    bpy.ops.object.select_all(action='DESELECT')
-    bpy.ops.export_scene.gltf(filepath=glb_path, export_format='GLB',
-                              export_apply=True, use_selection=False)
+    bpy.context.view_layer.update()
+    bpy.ops.export_scene.gltf(filepath=glb_path, export_format='GLB', export_apply=True)
 
-    # 保存 .blend
     blend_path = os.path.join(out_dir, 'temple.blend')
-    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+    views = (
+        ('aerial', (41, -61, 58), (1, -7, 5), 34),
+        ('gate', (5, -38, 6), (0, -26, 4.2), 39),
+        ('main_hall', (9, -5, 12), (0, 6, 10), 47),
+    )
+    outs = []
+    for view, eye, target, lens in views:
+        cam(view, Vector(eye), Vector(target), lens=lens)
+        if view == 'aerial':
+            bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+        path = os.path.join(out_dir, f'render_{view}.png')
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        outs.append(path)
     return outs, glb_path, blend_path
 
 # ============================================================
