@@ -226,7 +226,7 @@ def make_materials():
 # 2. 歇山式屋頂（含飛檐上翹與斗拱）
 #    —— 國風建築核心構件
 # ============================================================
-def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
+def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.32,
                  loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None,
                  parent=None):
     """以連續曲面製作灰瓦斜坡、瓦壟、上翹檐角與兩端山牆。"""
@@ -279,7 +279,7 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
     for side, column in ((-1, 0), (1, stride - 1)):
         for end in (-1, 1):
             edge = [Vector(verts[(rows + end * row) * stride + column])
-                    for row in range(rows // 2, rows + 1)]
+                    for row in range(rows - 2, rows + 1)]
             add_upturned_ridge(
                 name + f'_upturned_ridge_{side}_{end}', edge, side, end,
                 (loc[0], loc[1], loc[2] + h_eave), ridge_mat, col_name, parent)
@@ -287,13 +287,13 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
 
 
 def add_upturned_ridge(name, edge, side, end, origin, material, col_name, parent):
-    """Sweep a tapered ridge along the actual roof edge before curling its tip."""
+    """Sweep a slim ridge along the last stretch of eave, with a slight upturn."""
     brim = edge[-1]
-    path = [point + Vector((0, 0, .025)) for point in edge]
+    path = [point + Vector((0, 0, .012)) for point in edge]
     path.extend(brim + Vector((side * dx, end * dy, dz)) for dx,dy,dz in (
-        (.06, .09, .075), (.115, .155, .17), (.15, .19, .30), (.16, .205, .43),
+        (.018, .030, .020), (.036, .058, .052), (.049, .080, .084),
     ))
-    radii = (.045, .09, .119, .133, .136, .125, .107, .080, .052, .022)
+    radii = (.026, .049, .055, .042, .025, .010)
     sides = 8
     verts, faces = [], []
     for i, (point, radius) in enumerate(zip(path, radii)):
@@ -334,12 +334,12 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None)
     to_col(g, col_name)
 
     # 坐斗（下方大方塊）
-    box(name + '_zuo', (0.28, 0.28, 0.20), (0, 0, 0.10), (0, 0, 0), wood_mat, col_name, g)
+    box(name + '_zuo', (0.28, 0.28, 0.22), (0, 0, 0.11), (0, 0, 0), wood_mat, col_name, g)
     # 兩層拱：X 向拱 + Y 向拱（十字）
-    box(name + '_gong1', (0.6, 0.14, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name, g)
-    box(name + '_gong2', (0.14, 0.6, 0.14), (0, 0, 0.30), (0, 0, 0), wood_mat, col_name, g)
+    box(name + '_gong1', (0.6, 0.14, 0.15), (0, 0, 0.265), (0, 0, 0), wood_mat, col_name, g)
+    box(name + '_gong2', (0.14, 0.6, 0.15), (0, 0, 0.265), (0, 0, 0), wood_mat, col_name, g)
     # 上層小升
-    box(name + '_sheng', (0.20, 0.20, 0.12), (0, 0, 0.44), (0, 0, 0), wood_mat, col_name, g)
+    box(name + '_sheng', (0.20, 0.20, 0.10), (0, 0, 0.37), (0, 0, 0), wood_mat, col_name, g)
     g.scale = (scale, scale, scale)
     return g
 
@@ -414,11 +414,14 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
     else:
         xieshan_roof(name, w, d, roof_h_eave, roof_h_eave + h_ridge,
                      loc=(0, 0, 0), col_name=col_name, parent=g)
-    # 斗拱（轉角四處，屋簷下）
+    # A continuous timber plate joins the corner brackets below the roof.
+    box(name + '_eave_plate', (w + .32, d + .32, .16), (0, 0, roof_h_eave - .08),
+        material=M_WOOD, col_name=col_name, parent=g)
+    # 斗拱（轉角四處，托於屋簷下）
     for sx in (-1, 1):
         for sy in (-1, 1):
             dougong(name + f'_dg_{sx}_{sy}',
-                    (sx * (w / 2 - 0.1), sy * (d / 2 - 0.1), roof_h_eave),
+                    (sx * (w / 2 - 0.1), sy * (d / 2 - 0.1), roof_h_eave - .48),
                     scale=0.9, col_name=col_name, parent=g)
     return g
 
@@ -436,7 +439,7 @@ def build_pavilion(name, size, height, loc, col_name='亭樓'):
             12, M_PILLAR, col_name, parent=g)
     # 下檐
     xieshan_roof(name + '_eave', size * 1.1, size * 1.1, 0.6 + height, 0.6 + height + 0.5,
-                 overhang=0.3, eave_up=0.3, loc=(0, 0, 0), col_name=col_name, parent=g)
+                 overhang=0.3, eave_up=0.19, loc=(0, 0, 0), col_name=col_name, parent=g)
     # 攢尖頂（上層圓錐）
     cone(name + '_top', size * 0.55, 0.05, size * 0.8,
          (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, parent=g)
@@ -585,6 +588,54 @@ def add_walk(name,points,width):
             PATH_TREADS.append((x,y,width+.28,length/steps+.16,angle,top-.29))
             station+=1
 
+def build_gate_wall(gate, start, end, side):
+    """Build the wall and its tile coping as one continuous cross-section."""
+    angle = gate.rotation_euler.z
+    along = Vector((math.cos(angle), math.sin(angle)))
+    across = Vector((-along.y, along.x))
+    origin = gate.location.xy
+    height_start = natural_height(*(origin + along * start)) + 1.55
+    height_end = natural_height(*(origin + along * end)) + 1.55
+    vertices, faces, materials = [], [], []
+    station_count = 9
+    section_size = 9
+    for i in range(station_count):
+        t = i / (station_count - 1)
+        center = origin + along * (start + (end - start) * t)
+        bottom = min(natural_height(*center), ground_height(*center)) - .34
+        top = height_start + (height_end - height_start) * t
+        profile = (
+            (-.185, bottom), (.185, bottom), (.185, top - .035),
+            (.26, top - .035), (.26, top + .045), (0, top + .14),
+            (-.26, top + .045), (-.26, top - .035), (-.185, top - .035),
+        )
+        for offset, height in profile:
+            point = center + across * offset
+            vertices.append((point.x, point.y, height))
+    for i in range(station_count - 1):
+        for j in range(section_size):
+            a = i * section_size + j
+            b = i * section_size + (j + 1) % section_size
+            faces.append((a, b, b + section_size, a + section_size))
+            materials.append(1 if 2 <= j <= 7 else 0)
+    for end_index in (0, station_count - 1):
+        base = end_index * section_size
+        for material, indices in enumerate(((0, 1, 2, 8), (2, 3, 4, 5, 6, 7, 8))):
+            face = tuple(base + point for point in indices)
+            faces.append(face if end_index else face[::-1])
+            materials.append(material)
+    name = f'approach_wall_{side}'
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = _link(bpy.data.objects.new(name, mesh), None, (0, 0, 0))
+    obj.data.materials.append(M_WALL)
+    obj.data.materials.append(M_ROOF)
+    for polygon, material in zip(mesh.polygons, materials):
+        polygon.material_index = material
+    to_col(obj, '圍牆')
+
+
 def build_forecourt(gate,pond_level,maitreya):
     # The gate's local +Y is its front. Rotate both thresholds with the building.
     gx,gy,gz=gate.location
@@ -633,17 +684,8 @@ def build_forecourt(gate,pond_level,maitreya):
     ],1.42)
     mx,my,mz=maitreya.location
     add_walk('pond_to_front_hall',[(0,-14.75,pond_level+.31),(mx,my-2.17,mz+.60)],1.82)
-    # Low ochre walls and bamboo flank the gate approach.
-    for side in (-1,1):
-        for i in range(7):
-            lateral=side*(3.38+i*.68)
-            x=gx+lateral*math.cos(turn)
-            y=gy+lateral*math.sin(turn)
-            h=natural_height(x,y)
-            box(f'approach_wall_{side}_{i}',(.72,.37,1.65),(x,y,h+.78),
-                (0,0,turn),M_WALL,'圍牆')
-            box(f'approach_wall_cap_{side}_{i}',(.73,.47,.14),(x,y,h+1.64),
-                (0,0,turn),M_ROOF,'圍牆')
+    build_gate_wall(gate, -7.82, -2.98, 'north')
+    build_gate_wall(gate, 2.98, 7.82, 'south')
     bamboo=mat('M_bamboo','#4e693d',rough=.89)
     leaves=mat('M_bamboo_leaf','#788d58',rough=.91)
     for i in range(23):
