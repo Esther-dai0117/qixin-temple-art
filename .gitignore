@@ -1,0 +1,9 @@
+# Blender 建模脚本的渲染/导出产物（每次重渲会重新生成，不入库）
+out_temple/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# macOS 系统文件
+.DS_Store
