@@ -176,6 +176,11 @@ def sun(name, rot_deg=(55, 0, 135), power=3.0, angle=0.03, color=(1, 0.96, 0.9))
     return ob
 
 def sky(sun_elevation=35.0, sun_rotation=135.0, strength=1.0):
+    """
+    淡彩天空背景（國風動漫感）。
+    不用 TexSky/Nishita 物理天空——在 Intel 核顯上 EEVEE_NEXT 渲染會極慢甚至卡死；
+    改用純淡藍色背景，渲染快、背景不再是純黑。
+    """
     w = bpy.context.scene.world or bpy.data.worlds.new('World')
     bpy.context.scene.world = w
     w.use_nodes = True
@@ -183,20 +188,8 @@ def sky(sun_elevation=35.0, sun_rotation=135.0, strength=1.0):
     nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputWorld')
     bg = nt.nodes.new('ShaderNodeBackground')
-    tex = nt.nodes.new('ShaderNodeTexSky')
-    try:
-        opts = [e.identifier for e in tex.bl_rna.properties['sky_type'].enum_items]
-    except Exception:
-        opts = []
-    for want in ('NISHITA', 'HOSEK_WILKIE', 'PREETHAM'):
-        if want in opts:
-            tex.sky_type = want
-            break
-    for k, v in (('sun_elevation', sun_elevation), ('sun_rotation', sun_rotation), ('turbidity', 3.0)):
-        if hasattr(tex, k):
-            setattr(tex, k, v)
-    bg.inputs['Strength'].default_value = strength
-    nt.links.new(tex.outputs['Color'], bg.inputs['Color'])
+    bg.inputs['Color'].default_value = (0.42, 0.68, 0.92, 1.0)   # 明快天藍（國風淡彩）
+    bg.inputs['Strength'].default_value = 1.0
     nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
     return w
 
@@ -232,19 +225,19 @@ M_WOOD   = None   # 木構斗拱（深赭）
 
 def make_materials():
     global M_ROOF, M_RIDGE, M_PILLAR, M_WALL, M_STONE, M_WATER, M_WOOD
-    M_ROOF   = mat('M_roof',   '#4a4a52', rough=0.85)
-    M_RIDGE  = mat('M_ridge',  '#c9a34a', rough=0.55, metal=0.1)
-    M_PILLAR = mat('M_pillar', '#b23a2e', rough=0.7)
-    M_WALL   = mat('M_wall',   '#e0c878', rough=0.9)
-    M_STONE  = mat('M_stone',  '#cfc8ba', rough=0.9)
-    M_WATER  = mat('M_water',  '#4a8f86', rough=0.15, metal=0.15)
-    M_WOOD   = mat('M_wood',   '#6a4a32', rough=0.8)
+    M_ROOF   = mat('M_roof',   '#5b5b66', rough=0.8)
+    M_RIDGE  = mat('M_ridge',  '#d2a94e', rough=0.5, metal=0.15)
+    M_PILLAR = mat('M_pillar', '#c0392b', rough=0.55)
+    M_WALL   = mat('M_wall',   '#e8d6a0', rough=0.85)
+    M_STONE  = mat('M_stone',  '#e0dcd0', rough=0.85)
+    M_WATER  = mat('M_water',  '#3f9b8f', rough=0.12, metal=0.1)
+    M_WOOD   = mat('M_wood',   '#7a5638', rough=0.7)
 
 # ============================================================
 # 2. 歇山式屋頂（含飛檐上翹與斗拱）
 #    —— 國風建築核心構件
 # ============================================================
-def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
+def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.55,
                  loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None,
                  parent=None):
     """
@@ -280,14 +273,14 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.35,
     ridge = box(name + '_ridge', (W * 0.9, 0.22, 0.28),
                 (loc[0], loc[1], loc[2] + h_ridge), (0, 0, 0), ridge_mat, col_name, parent)
 
-    # 飛檐上翹：四個檐角各一個向上勾起的小翹角（錐形，略旋轉）
+    # 飛檐上翹：四個檐角各一個向上勾起的小翹角（錐形，國風動漫感，翹角更明顯）
     for sx in (-1, 1):
         for sy in (-1, 1):
-            tip = cone(name + f'_eave_{sx}_{sy}', 0.18, 0.05, eave_up * 2.2,
-                       (loc[0] + sx * hw * 0.92, loc[1] + sy * hd * 0.92,
-                        loc[2] + h_eave + eave_up * 0.5),
+            tip = cone(name + f'_eave_{sx}_{sy}', 0.30, 0.05, eave_up * 3.0,
+                       (loc[0] + sx * hw * 0.98, loc[1] + sy * hd * 0.98,
+                        loc[2] + h_eave + eave_up * 0.7),
                        8, roof_mat, col_name, parent)
-            tip.rotation_euler = (sx * 0.7, sy * 0.7, 0)
+            tip.rotation_euler = (sx * 1.0, sy * 1.0, 0)
     return ob
 
 def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None):
@@ -334,10 +327,10 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
     z = 0.6
     # 牆體（黃牆）
     box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2), (0, 0, 0), M_WALL, col_name, g)
-    # 正面朱柱（沿 X 向排列，貼前牆）
+    # 正面朱柱（沿 X 向排列，貼前牆，加粗外移更醒目）
     for i in range(n_cols):
         x = -w / 2 + w * (i + 0.5) / n_cols
-        cyl(name + f'_col{i}', 0.14, h_wall, (x, d / 2 + 0.04, z + h_wall / 2),
+        cyl(name + f'_col{i}', 0.18, h_wall, (x, d / 2 + 0.10, z + h_wall / 2),
             16, M_PILLAR, col_name, parent=g)
     # 屋頂
     roof_h_eave = z + h_wall
@@ -406,10 +399,13 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     for v in bm.verts:
         v.co.z = terrain_height(v.co.x, v.co.y)
     bm.to_mesh(me); bm.free()
+    # 平滑着色：消除地形面片明暗交錯的菱形格紋
+    for p in me.polygons:
+        p.use_smooth = True
     ob = bpy.data.objects.new('terrain', me)
     bpy.context.scene.collection.objects.link(ob)
     to_col(ob, '地形')
-    m_ground = mat('M_ground', '#6a8f5a', rough=0.95)
+    m_ground = mat('M_ground', '#7aa068', rough=0.9)
     ob.data.materials.append(m_ground)
     return ob
 
@@ -438,8 +434,11 @@ def build_scene():
     make_materials()
 
     terrain = build_terrain()
-    sky(strength=1.1)
-    sun('sun', power=3.0)
+    sky(strength=1.0)
+    # 主光：偏南向照射正面（正面圖不再背光全黑）
+    sun('sun', rot_deg=(50, 0, -40), power=3.5)
+    # 補光：從南側（相機方向）柔和補亮建築正面與柱樑
+    sun('fill', rot_deg=(65, 0, 170), power=1.6, angle=0.1, color=(1, 1, 1))
 
     # 建築落腳：以地形取樣高度為 g 原點（台基底面貼地）。
     # g.z = terrain_height(x, y) —— 台基底面中心在局部 z=0，底座稍下沉避免露縫。
@@ -499,7 +498,7 @@ def render_and_export(out_dir):
     sc = bpy.context.scene
     set_engine(realtime=True)
     try:
-        sc.eevee.taa_render_samples = 64
+        sc.eevee.taa_render_samples = 32
     except Exception:
         pass
     sc.render.resolution_x, sc.render.resolution_y = 1600, 900
