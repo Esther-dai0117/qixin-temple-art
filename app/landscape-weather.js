@@ -10,7 +10,7 @@ export function createTempleWeather(scene, temple, groundColors) {
   temple.traverse(object => {
     if (!object.isMesh) return;
     const roof = /_roof(?:_|$)|^sui_eave_|^(bell_tower|hanshi|drum_tower|yingta)_top/.test(object.name);
-    const paving = /^(terrain|temple_terrace_|main_hall_court_|approach_(outer|inner)_|fenggan_deck_|.*_steps_)/.test(object.name);
+    const paving = /^(terrain|temple_terrace_|main_hall_court_|approach_(outer|inner)_|fenggan_deck_|visitor_path_|.*_steps_)/.test(object.name);
     if (!roof && !paving) return;
     const variants = (Array.isArray(object.material) ? object.material : [object.material]).map(material => {
       // Roofs and paved areas may share materials with walls or timber elsewhere.

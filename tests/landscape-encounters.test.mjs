@@ -19,7 +19,7 @@ test('the overview rolls once on a miss and chooses from all 12 points on a hit'
   assert.equal(findEncounter('13'), null);
 });
 
-test('the shipped temple model supports every encounter outside water and solid obstacles', async () => {
+test('the shipped temple model supports encounters and routes outside water and solid obstacles', async () => {
   const three = new URL('../app/lib/three.module.js', import.meta.url).href;
   const hooks = registerHooks({
     resolve(specifier, context, next) { return next(specifier === 'three' ? three : specifier, context); },
@@ -27,10 +27,11 @@ test('the shipped temple model supports every encounter outside water and solid 
   // This test needs mesh data, so the GLTF loader can skip decoding texture pixels.
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
-  let THREE, GLTFLoader;
+  let THREE, GLTFLoader, readVisitorRoutes;
   try {
     THREE = await import(three);
     ({ GLTFLoader } = await import('../app/lib/GLTFLoader.js'));
+    ({ readVisitorRoutes } = await import('../app/visitor-routes.js'));
   } finally {
     hooks.deregister();
   }
@@ -43,10 +44,10 @@ test('the shipped temple model supports every encounter outside water and solid 
   scene.traverse(object => {
     if (!object.isMesh) return;
     const { name } = object;
-    if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps)_\d+)$/.test(name) ||
+    if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps|visitor_path_[a-z]+)_\d+)$/.test(name) ||
         name.startsWith('temple_terrace_') && !name.includes('_flags')) floors.push(object);
     if (/^(creek_surface|pond_water)$/.test(name)) water.push(object);
-    if (/^(censer_|temple_bell|bell_striker|sui_tier_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post))/.test(name)) {
+    if (/^(censer_|temple_bell|bell_striker|sui_tier_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
       solids.push({ name, bounds: new THREE.Box3().setFromObject(object) });
     }
   });
@@ -68,5 +69,36 @@ test('the shipped temple model supports every encounter outside water and solid 
     const standing = new THREE.Box3(new THREE.Vector3(x-.21,y+.1,z-.21), new THREE.Vector3(x+.21,y+1.68,z+.21));
     const collisions = solids.filter(({bounds}) => standing.intersectsBox(bounds)).map(({name}) => name);
     assert.deepEqual(collisions, [], `${name}: body clearance`);
+  }
+
+  const network = readVisitorRoutes(scene);
+  const stops = ['gate','pond','bell','main','meditation','library','memorial'];
+  const sampled = new Set();
+  for (const from of stops) for (const to of stops) {
+    const points = network.plan(from,to);
+    assert.ok(points?.length, `${from} → ${to}: connected`);
+    assert.deepEqual(points, [...network.plan(to,from)].reverse(), `${from} → ${to}: reversible`);
+    assert.deepEqual(points[0], network.position(from), `${from} → ${to}: start anchor`);
+    assert.deepEqual(points.at(-1), network.position(to), `${from} → ${to}: arrive at destination anchor`);
+    for (let index = 1; index < points.length; index++) {
+      const a = points[index - 1], b = points[index];
+      const key = [a.toArray().join(','), b.toArray().join(',')].sort().join(':');
+      if (sampled.has(key)) continue;
+      sampled.add(key);
+      const count = Math.ceil(Math.hypot(b.x-a.x,b.z-a.z) / .18);
+      let previous;
+      for (let step = 0; step <= count; step++) {
+        const { x,z } = a.clone().lerp(b,step/count);
+        const y = height(x,z,floors);
+        const label = `${from} → ${to} (${x.toFixed(2)}, ${z.toFixed(2)})`;
+        assert.ok(Number.isFinite(y), `${label}: walkable surface`);
+        assert.ok(previous === undefined || Math.abs(y-previous) < .27, `${label}: cliff from ${previous} to ${y}`);
+        assert.ok((height(x,z,water) ?? -Infinity) < y-.035, `${label}: route crosses water`);
+        const torso = new THREE.Box3(new THREE.Vector3(x-.21,y+.28,z-.21),new THREE.Vector3(x+.21,y+1.65,z+.21));
+        const collisions = solids.filter(({bounds}) => torso.intersectsBox(bounds)).map(({name}) => name);
+        assert.deepEqual(collisions, [], `${label}: walking clearance`);
+        previous = y;
+      }
+    }
   }
 });

@@ -58,6 +58,7 @@
   </select>
   <button id="edit-avatar-name" hidden>自定名字</button>
   <button id="walk" disabled>從石橋步行</button>
+  <button id="skip-walk" hidden>直接抵達</button>
   <button id="incense" disabled aria-pressed="false">殿前點香</button>
   <button id="speed" disabled aria-pressed="false">慢放 ½</button>
   <select id="weather" disabled aria-label="天氣">
@@ -67,6 +68,7 @@
   </select>
   <select id="destination" disabled aria-label="今天想去哪兒？">
     <option value="">想去哪兒？</option>
+    <option value="main">大雄寶殿</option>
     <option value="pond">放生池</option>
     <option value="bell">鐘樓</option>
     <option value="meditation">禪堂</option>
@@ -104,6 +106,9 @@
 </nav>
 <dialog id="visit" aria-labelledby="visit-title">
   <header><h2 id="visit-title"></h2><button type="button" id="visit-close">關閉</button></header>
+  <section data-visit="main" hidden>
+    <p><button id="visit-incense">殿前點香</button> <button id="visit-palms">合十</button> <button id="visit-kneel">入殿跪拜</button></p>
+  </section>
   <section data-visit="pond" hidden>
     <form id="wish-form">
       <label>心願（可留空）<input name="wish" maxlength="120" autocomplete="off"></label>

@@ -5,7 +5,7 @@
 ## 目錄說明
 
 - `index.html` — 預設進入全寺 3D。老和尚樣段使用 `?sample=1`，原有步態驗收使用 `?gait-review=1`
-- `landscape.html` — 全寺 3D、六處行持與石徑。可從石橋步行至大雄寶殿前，並從「想去哪兒？」前往放生池、鐘樓、禪堂、藏經閣與追思堂
+- `landscape.html` — 全寺 3D、六處行持與石徑。從「想去哪兒？」選擇大雄寶殿、放生池、鐘樓、禪堂、藏經閣或追思堂，初次從山門出發，之後從上一處行持地點續走。可停留觀景、繼續或直接抵達。原有「從石橋步行」仍可單獨試走
 - `lib/` — 本地化的 Three.js 及擴展庫（離線可用）
 - `../characters/elder/3d/elder.glb` — 老和尚 3D 模型
 - `../characters/laypeople/3d/man.glb`、`woman.glb` — 男、女居士的 3D 步行模型，可用 `blender --background --python tools/build-laypeople.py` 重建
@@ -34,7 +34,7 @@ python3 -m http.server 8777 --bind 127.0.0.1
 - `app/?encounter=1` 直接進入山門近景。手機直幅確認老和尚全身和「棲心聖境」四字同時可見。
 - 驗收頁的「十二相遇點」可依序切換站位。`app/?encounter=none` 固定不遇見，畫面應沒有老和尚或停留入口。
 - 離線候選包同樣接受上述查詢參數。`?season=winter&encounter=1` 可同時驗收冬季預設下雪及山門站位。
-- 在 Node.js 22.15 以上執行 `node --test tests/landscape-encounters.test.mjs`，校驗抽籤、落腳高度、水面和障礙物淨空。
+- 在 Node.js 22.15 以上執行 `node --test tests/landscape-encounters.test.mjs`，校驗抽籤、相遇落腳、步道的七站雙向連通、台階落差、水面和障礙物淨空。
 
 ## 技術棧
 

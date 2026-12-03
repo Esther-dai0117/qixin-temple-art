@@ -1,6 +1,6 @@
 const MAX_LAMPS = 6;
 
-export function setupTempleVisits({ readRecord, appendAction, appendLamps, removeLamp, setSound, strike, meditate }) {
+export function setupTempleVisits({ readRecord, appendAction, appendLamps, removeLamp, setSound, strike, lightIncense, performRitual }) {
   const dialog = document.getElementById('visit');
   const title = document.getElementById('visit-title');
   const feedback = document.getElementById('visit-feedback');
@@ -18,10 +18,16 @@ export function setupTempleVisits({ readRecord, appendAction, appendLamps, remov
   const saveFailed = '紀錄未能儲存，請再試一次。';
 
   document.getElementById('visit-close').onclick = () => dialog.close();
-  document.getElementById('meditate').onclick = () => {
+  document.getElementById('visit-incense').onclick = () => {
     dialog.close();
-    void meditate();
+    lightIncense();
   };
+  for (const [id,pose] of [['visit-palms','palms'],['visit-kneel','kneel'],['meditate','sit']]) {
+    document.getElementById(id).onclick = () => {
+      dialog.close();
+      void performRitual(pose);
+    };
+  }
 
   wishForm.onsubmit = event => {
     event.preventDefault();

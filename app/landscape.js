@@ -6,12 +6,14 @@ import { createLayRitual } from './lay-ritual.js';
 import { playTempleBell, setupTempleVisits } from './temple-visits.js';
 import { encounterPoints, findEncounter, rollEncounter } from './landscape-encounters.js';
 import { createTempleWeather } from './landscape-weather.js';
+import { readVisitorRoutes } from './visitor-routes.js';
 
 const canvas = document.querySelector('canvas');
 const status = document.getElementById('status');
 const overview = document.getElementById('overview');
 const forecourt = document.getElementById('forecourt');
 const walk = document.getElementById('walk');
+const skipWalk = document.getElementById('skip-walk');
 const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
@@ -68,6 +70,7 @@ async function start() {
   const { scene: temple } = await loadModel('../out_temple/temple.glb');
   scene.add(temple);
   temple.updateMatrixWorld(true);
+  const visitorRoutes = readVisitorRoutes(temple);
   for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
 
   // ============================================================
@@ -248,6 +251,7 @@ async function start() {
     throw new Error('全寺模型缺少石徑、橋面或臺階');
   }
   casting.push(...['rear_terrace_steps', 'meditation_hall_steps', 'memorial_hall_steps'].flatMap(segment));
+  casting.push(...['visitor_path_bell', 'visitor_path_rear', 'visitor_path_library'].flatMap(segment));
   for (const name of ['meditation_hall_base', 'memorial_hall_base']) {
     const base = temple.getObjectByName(name);
     if (base) casting.push(base);
@@ -484,6 +488,8 @@ async function start() {
   }
 
   let gait, following = false, phase = 'ready', resetFollow = true;
+  let guidedDestination = null;
+  let lastStop = 'gate';
   let view = 'overview';
   const localRitual = createLayRitual();
   localRitual.stage.visible = false;
@@ -590,7 +596,9 @@ async function start() {
   forecourt.onclick = () => {
     leaveRitual();
     hideEncounter();
-    following = false;
+    resetWalking();
+    lastStop = 'gate';
+    root.visible = false;
     view = 'forecourt';
     controls.enabled = true;
     controls.target.set(25,2.3,31.4);
@@ -630,8 +638,11 @@ async function start() {
     const pointer = new THREE.Vector2();
     const down = new THREE.Vector2();
     function lightIncense() {
+      if (guidedDestination) return;
       leaveRitual();
       hideEncounter();
+      resetWalking();
+      root.visible = false;
       if (sticks.parent === null) {
         // 上香完成記一筆（#23）：成功保存後才掛香，失敗提示並允許原地重試（#22/#23）。
         if (appendAction('incense')) {
@@ -676,16 +687,17 @@ async function start() {
     if (currentModel?.parent === root) gait?.update(delta);
     if (phase === 'pausing' && !gait.busy) {
       phase = 'paused';
+      following = false;
+      controls.enabled = true;
       walk.textContent = '繼續步行';
       walk.disabled = false;
-      walker.disabled = false;
-      ritualButtons.forEach(button => { button.disabled = false; });
+      if (!guidedDestination) {
+        walker.disabled = false;
+        ritualButtons.forEach(button => { button.disabled = false; });
+      }
     }
     if (phase === 'walking' && !gait.busy) {
-      phase = 'done';
-      walk.textContent = '重走石徑';
-      walker.disabled = false;
-      ritualButtons.forEach(button => { button.disabled = false; });
+      finishWalking();
     }
     if (following) follow(delta);
     if (meditation) updateMeditationTimer();
@@ -771,11 +783,8 @@ async function start() {
   async function enterOverview(point) {
     leaveRitual();
     hideEncounter();
-    if (currentModel?.parent === root) gait.resetStance();
-    following = root.visible = false;
-    phase = 'ready';
-    walk.disabled = walker.disabled = false;
-    walk.textContent = '從石橋步行';
+    resetWalking();
+    root.visible = false;
     view = 'overview';
     status.hidden = true;
     sun.castShadow = false;
@@ -861,13 +870,15 @@ async function start() {
     if (hit && cameraClearance(camera.position,hit.point) + .02 >= hit.distance) focusEncounter();
   });
 
-  function placeAtStart() {
+  function placeAtStart(points = waypoints) {
     hideEncounter();
     if (currentModel.parent !== root) root.add(currentModel);
-    root.position.copy(waypoints[0]);
+    root.position.copy(points[0]);
     root.position.y = heightAt(root.position.x, root.position.z);
-    const direction = waypoints[1].clone().sub(waypoints[0]);
-    root.rotation.y = Math.atan2(direction.x, direction.z);
+    if (points.length > 1) {
+      const direction = points[1].clone().sub(points[0]);
+      root.rotation.y = Math.atan2(direction.x, direction.z);
+    }
     gait.resetStance();
   }
   function showFollow() {
@@ -905,6 +916,7 @@ async function start() {
     speed.setAttribute('aria-pressed','false');
     root.visible = false;
     if (preview) {
+      lastStop = 'gate';
       placeAtStart();
       showFollow();
     }
@@ -927,7 +939,7 @@ async function start() {
   }
 
   async function showRitual(pose, waiting = false, keepCamera = false) {
-    if (currentRole === 'elder' || !gait || gait.busy) return;
+    if (currentRole === 'elder' || !gait || gait.busy || guidedDestination) return;
     if (pose === 'sit' && ritualPose === 'sit' && (meditation || meditationToSave)) return;
     hideEncounter();
     const request = ++ritualRequest;
@@ -1103,7 +1115,8 @@ async function start() {
         requestAnimationFrame(frame);
       });
     },
-    async meditate() {
+    lightIncense() { incense.click(); },
+    async performRitual(pose) {
       if (currentRole === 'elder') {
         try {
           await changeWalker('man', false);
@@ -1115,28 +1128,60 @@ async function start() {
           return;
         }
       }
-      await showRitual('sit');
+      await showRitual(pose, pose === 'kneel');
     },
   });
   const destinations = {
+    main: { name: '大雄寶殿', model: 'main_hall_base', camera: [7,4,8] },
     pond: { name: '放生池', model: 'pond_water', camera: [7,4,7] },
     bell: { name: '鐘樓', model: 'temple_bell', camera: [2,.95,5] },
     meditation: { name: '禪堂', model: 'meditation_hall_base', camera: [8,4,8] },
     library: { name: '藏經閣', model: 'library_base', camera: [4,3.5,8] },
     memorial: { name: '追思堂', model: 'memorial_table', camera: [1.8,1.45,6] },
   };
-  destination.onchange = () => {
-    const key = destination.value;
-    destination.value = '';
+  function resetWalking() {
+    if (currentModel?.parent === root) gait.resetStance();
+    following = false;
+    phase = 'ready';
+    guidedDestination = null;
+    skipWalk.hidden = true;
+    if (!gait) return;
+    walk.disabled = walker.disabled = destination.disabled = false;
+    incense.disabled = !censer || !ash;
+    walk.textContent = '從石橋步行';
+    ritualButtons.forEach(button => { button.disabled = false; });
+  }
+
+  function beginWalking() {
+    phase = 'walking';
+    walk.textContent = '停留';
+    walker.disabled = true;
+    showFollow();
+    destination.disabled = !!guidedDestination;
+    incense.disabled = !!guidedDestination || !censer || !ash;
+    skipWalk.hidden = !guidedDestination;
+    ritualButtons.forEach(button => { button.disabled = true; });
+  }
+
+  function finishWalking() {
+    if (guidedDestination) {
+      arriveAt(guidedDestination);
+      return;
+    }
+    lastStop = 'main';
+    phase = 'done';
+    walk.textContent = '重走石徑';
+    walker.disabled = false;
+    ritualButtons.forEach(button => { button.disabled = false; });
+  }
+
+  function arriveAt(key) {
     const place = destinations[key];
-    if (!place) return;
     leaveRitual();
     hideEncounter();
-    following = root.visible = false;
-    gait.resetStance();
-    phase = 'ready';
-    walk.disabled = walker.disabled = false;
-    walk.textContent = '從石橋步行';
+    resetWalking();
+    lastStop = key;
+    root.visible = false;
     status.hidden = true;
     view = 'destination';
     const landmark = temple.getObjectByName(place.model);
@@ -1152,7 +1197,29 @@ async function start() {
       controls.update();
     }
     openVisit(key, place.name);
+  }
+
+  destination.onchange = () => {
+    const key = destination.value;
+    destination.value = '';
+    if (!destinations[key] || !gait) return;
+    const plan = visitorRoutes.plan(lastStop,key);
+    if (!plan || plan.length < 2) {
+      arriveAt(key);
+      return;
+    }
+    resetWalking();
+    placeAtStart(plan);
+    if (!gait.walk(plan)) {
+      arriveAt(key);
+      return;
+    }
+    guidedDestination = key;
+    beginWalking();
+    status.hidden = false;
+    status.textContent = `步行前往${destinations[key].name}`;
   };
+  skipWalk.onclick = () => { if (guidedDestination) arriveAt(guidedDestination); };
 
   try {
     const avatar = readRecord().avatar;
@@ -1171,7 +1238,7 @@ async function start() {
     walker.onchange = async () => {
       leaveRitual();
       hideEncounter();
-      walk.disabled = speed.disabled = walker.disabled = true;
+      walk.disabled = speed.disabled = walker.disabled = destination.disabled = true;
       try {
         await changeWalker(walker.value, true);
         const saved = saveRecord({ ...readRecord(), avatar: currentRole === 'elder' ? 'none' : currentRole });
@@ -1183,7 +1250,7 @@ async function start() {
         status.textContent = '角色載入失敗，可繼續使用目前角色。';
         console.error(error);
       } finally {
-        walk.disabled = speed.disabled = walker.disabled = false;
+        walk.disabled = speed.disabled = walker.disabled = destination.disabled = false;
       }
     };
     speed.onclick = () => {
@@ -1200,16 +1267,13 @@ async function start() {
         return;
       }
       if (phase === 'paused') {
-        if (!gait.resume()) { phase = 'done'; walk.textContent = '重走石徑'; return; }
+        if (!gait.resume()) { finishWalking(); return; }
       } else {
+        lastStop = 'gate';
         placeAtStart();
-        gait.walk(waypoints);
+        if (!gait.walk(waypoints)) return;
       }
-      phase = 'walking';
-      walk.textContent = '停留';
-      walker.disabled = true;
-      showFollow();
-      ritualButtons.forEach(button => { button.disabled = true; });
+      beginWalking();
     };
   } catch (error) {
     status.hidden = false;

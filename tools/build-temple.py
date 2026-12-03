@@ -641,6 +641,14 @@ def add_walk(name,points,width):
             PATH_TREADS.append((x,y,width+.28,length/steps+.16,angle,top-.29))
             station+=1
 
+
+def mark_visitor_route(routes, start, end, points):
+    """Export the exact bends used to build the path as glTF node transforms."""
+    name = f'guide_{start}_{end}'
+    branch = _link(bpy.data.objects.new(name, None), routes, (0,0,0))
+    for index, point in enumerate(points):
+        _link(bpy.data.objects.new(f'{name}_{index:02}', None), branch, point)
+
 def build_gate_wall(gate, start, end, side):
     """Build the wall and its tile coping as one continuous cross-section."""
     angle = gate.rotation_euler.z
@@ -729,14 +737,17 @@ def build_forecourt(gate,pond_level,maitreya):
     build_gate_pebbles(apron)
     pave_terrace('temple_terrace_bridge',(27.5,31.3,-32.7,-29.8),bridge_landing,5,4)
     pave_terrace('temple_terrace_gate',(15.45,19.65,-27.45,-24.45),gz+.58,6,4)
-    add_walk('approach_outer',[
+    outside = [
         bridge[-1],(29,-30.45,bridge_landing-.025),(27.18,gy,apron-.024),
         (24.54,front[1],apron-.024),front
-    ],1.9)
-    add_walk('approach_inner',[
+    ]
+    add_walk('approach_outer',outside,1.9)
+    inside = [
         back,(16.3,gy,gz+.55),(10.8,-23.8,gz+.65),
-        (5.1,-23.15,pond_level+.28),(5.35,-21.8,pond_level+.31)
-    ],1.84)
+        (6.45,-23.3,pond_level+.28),(5.1,-23.15,pond_level+.28),
+        (5.35,-21.8,pond_level+.31)
+    ]
+    add_walk('approach_inner',inside,1.84)
     edge=pond_level+.31
     pave_terrace('temple_terrace_pool',(4.56,7.50,-21.96,-14.60),edge,4,10)
     add_walk('pond_side_path',[
@@ -770,6 +781,7 @@ def build_forecourt(gate,pond_level,maitreya):
         cyl(f'sui_tier_{i}',r,.64,(tx,ty,z+i*.84+.32),8,M_STONE,'建築')
         cyl(f'sui_eave_{i}',r*1.19,.18,(tx,ty,z+i*.84+.72),8,M_ROOF,'建築')
     cyl('sui_finial',.16,.71,(tx,ty,z+6.15),10,M_RIDGE,'建築')
+    return outside[3:] + [(gx,gy,gz+.6)] + inside
 
 # Paired across the local court or approach axis. The final forecourt pair
 # includes the opposite planting position for the unpaired circle in the sketch.
@@ -1273,7 +1285,7 @@ def build_scene():
 
     # ---- 山門（在東南側，朝東）----
     gate=settle(build_hall,'gate',22,-26,0,0,-87,w=6.0,d=2.6,h_wall=2.8,h_eave=3.0,h_ridge=2.1,col_name='建築',passage=True)
-    build_forecourt(gate,pond_level,maitreya)
+    gate_to_pond = build_forecourt(gate,pond_level,maitreya)
     hx,hy,hz=main.location
     court_level=hz-.025
     path_level=court_level-.035
@@ -1287,29 +1299,60 @@ def build_scene():
     pave_terrace('temple_terrace_upper',(-7.35,8.0,19.35,21.92),upper_level,20,4)
     halfway=(rear_level+upper_level)/2
     pave_terrace('temple_terrace_rear_landing',(6.2,8.0,16.02,17.66),halfway,3,2)
-    add_walk('rear_terrace_steps',[
+    rear_steps = [
         (7.1,14.0,rear_level),(7.1,16.08,halfway-.02),
         (7.1,17.60,halfway-.02),(7.1,19.42,upper_level)
-    ],1.54)
-    add_walk('meditation_hall_steps',[
+    ]
+    add_walk('rear_terrace_steps',rear_steps,1.54)
+    meditation_steps = [
         (7.79,13.33,rear_level),(11.8,13.33,natural_height(11.8,13.33)),
         (13,13.85,natural_height(13,13.85)),(13,15.03,meditation.location.z+.6)
-    ],1.52)
-    add_walk('memorial_hall_steps',[
+    ]
+    add_walk('meditation_hall_steps',meditation_steps,1.52)
+    memorial_steps = [
         (-7.15,19.68,upper_level),(-9.7,19.14,natural_height(-9.7,19.14)),
-        (-11.3,17.19,natural_height(-11.3,17.19)),(-14,17.17,natural_height(-14,17.17)),
+        (-11.3,17.19,natural_height(-11.3,17.19)),(-14,16.20,natural_height(-14,16.20)),
         (-14,18.0,memorial.location.z+.6)
-    ],1.52)
+    ]
+    add_walk('memorial_hall_steps',memorial_steps,1.52)
     # Follow the side of the lower halls, cross the court, then climb the front stairs.
-    add_walk('main_hall_approach', [
+    court = (7.95,.38,path_level)
+    lower_approach = [
         (5.35,-14.75,pond_level+.31),(5.35,-12.65,low_terrace-.027),
         (5.35,-9.58,low_terrace-.027),(4.5,-5.1,mid_terrace-.027),
-        (4.5,-3.08,mid_terrace-.027),(5.08,-2.15,path_level),
-        (5.08,.82,path_level),(2.25,1.55,path_level),(1.48,2.67,path_level),
-        (hx,2.67,path_level),(hx,hy-3.26,hz+.60)
-    ],1.85)
+        (4.5,-3.08,mid_terrace-.027),(6.85,-3.08,mid_terrace+.95),
+        (8.35,-2.1,mid_terrace+1.95),(8.17,-.45,path_level),court
+    ]
+    main_steps = [
+        court,(6.75,.17,path_level),(5.08,.82,path_level),(2.25,1.55,path_level),
+        (hx+.85,2.40,path_level),(hx+.85,hy-3.47,hz+.60)
+    ]
+    add_walk('main_hall_approach',lower_approach + main_steps[1:],1.85)
     build_main_hall_court(court_level)
     build_censer(hx,1.42,court_level)
+
+    # Reuse the original court and stair meshes. Build the missing links around
+    # the halls, and export the route bends from the same coordinates.
+    routes = _link(bpy.data.objects.new('visitor_routes',None),None,(0,0,0))
+    pond_stop = gate_to_pond[-1]
+    rear = (7.1,13.33,rear_level)
+    mark_visitor_route(routes,'gate','pond',gate_to_pond)
+    mark_visitor_route(routes,'pond','court',[pond_stop] + lower_approach)
+    mark_visitor_route(routes,'court','main',main_steps)
+    mark_visitor_route(routes,'rear','meditation',[rear] + meditation_steps)
+    mark_visitor_route(routes,'rear','upper',[rear] + rear_steps)
+    mark_visitor_route(routes,'upper','memorial',[rear_steps[-1],(2.5,19.75,upper_level)] + memorial_steps)
+
+    bell_path = [pond_stop,(4.6,-22.1,pond_level+.31),(-.55,-22.1,pond_level+.31),(-7.8,-22.1,natural_height(-7.8,-22.1)),
+                 (-9.9,-20.0,natural_height(-9.9,-20.0))]
+    rear_path = [court,(7.45,2.5,court_level),
+                 (7.1,8.95,natural_height(7.1,8.95)),(7.1,10.68,rear_level),rear]
+    library_path = [rear,(-8.0,13.33,rear_level),(-9.35,12.95,natural_height(-9.35,12.95)),
+                    (-11.9,8.25,natural_height(-11.9,8.25)),(-16.4,8.0,natural_height(-16.4,8.0))]
+    for start,end,points in (('pond','bell',bell_path),('court','rear',rear_path),('rear','library',library_path)):
+        add_walk(f'visitor_path_{end}',points,1.55)
+        mark_visitor_route(routes,start,end,points)
+
     terrain = build_terrain()
     build_landscape(bodhi_position)
     finish_forecourt()
