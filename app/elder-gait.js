@@ -138,8 +138,10 @@ export class ElderGait {
       yaw = heading;
       const count = Math.ceil(length / MAX_STEP);
       for (let j = 1; j <= count; j++) {
+        const position = from.clone().lerp(to, j / count);
+        if (this.sampleFootGround) position.y = this.groundAt(position);
         this.queue.push({
-          position: from.clone().lerp(to, j / count), yaw,
+          position, yaw,
           duration: Math.max(.16, length / count / WALK_SPEED),
           lead: STANCE_LEAD, routeIndex: i,
         });

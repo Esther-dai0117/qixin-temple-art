@@ -110,6 +110,7 @@ async function start() {
   let gait, following = false, phase = 'ready', resetFollow = true;
   const frameOffset = new THREE.Vector3();
   const alternate = new THREE.Vector3();
+  const feet = new THREE.Vector3();
   const lastCameraCheck = new THREE.Vector3(Infinity, 0, 0);
   const cameraRay = new THREE.Raycaster();
   const obstacles = [];
@@ -127,6 +128,13 @@ async function start() {
     const hits = cameraRay.intersectObjects(nearby.map(({obj}) => obj), false);
     return hits.length ? hits[0].distance : cameraRay.far;
   }
+  function usableCameraDistance(destination) {
+    feet.copy(local);
+    feet.y -= .86;
+    const distance = local.distanceTo(destination);
+    const lowerSightline = cameraClearance(feet, destination) * distance / feet.distanceTo(destination);
+    return Math.min(cameraClearance(local, destination), lowerSightline);
+  }
   function shoulderView(out, yaw, side) {
     return out.set(Math.sin(yaw+side*1.09)*4.4, 2.02, Math.cos(yaw+side*1.09)*4.4).add(local);
   }
@@ -135,9 +143,9 @@ async function start() {
     local.set(root.position.x, root.position.y + 1.08, root.position.z);
     if (resetFollow || local.distanceToSquared(lastCameraCheck) > .3**2 || Math.abs(yaw-lastHeading) > .23) {
       shoulderView(frameOffset, yaw, shoulder);
-      cameraDistance = cameraClearance(local, frameOffset);
+      cameraDistance = usableCameraDistance(frameOffset);
       if (cameraDistance < 4.15) {
-        const oppositeClearance = cameraClearance(local, shoulderView(alternate, yaw, -shoulder));
+        const oppositeClearance = usableCameraDistance(shoulderView(alternate, yaw, -shoulder));
         if (oppositeClearance > cameraDistance+.55) {
           shoulder *= -1;
           cameraDistance = oppositeClearance;
