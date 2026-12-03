@@ -65,7 +65,7 @@ async function start() {
   const terrain = temple.getObjectByName('terrain');
   const censer = temple.getObjectByName('main_hall_censer');
   const ash = temple.getObjectByName('censer_ash');
-  const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall, mainBase];
+  const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall, ...segment('main_hall_court'), mainBase];
   if (!terrain || casting.some(obj => !obj) || [bridge,outer,inner,pond,hall].some(list => !list.length)) {
     throw new Error('全寺模型缺少石徑、橋面或臺階');
   }
@@ -248,7 +248,7 @@ async function start() {
       sun.shadow.needsUpdate = true;
       controls.enabled = true;
       controls.target.copy(center).add(new THREE.Vector3(0,.76,0));
-      camera.position.copy(center).add(new THREE.Vector3(2.3,1.85,3.75));
+      camera.position.copy(center).add(new THREE.Vector3(2.45,2.1,4.0));
       controls.update();
     }
     incense.disabled = false;

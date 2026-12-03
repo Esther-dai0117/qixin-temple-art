@@ -942,12 +942,30 @@ def censer_revolve(name, profile, parent, location, material, sides=48, rotation
     return obj
 
 
-def build_censer():
-    x,y=2.85,2.24
-    base=ground_height(x,y)
-    box('censer_court_stone',(1.80,1.66,.24),(x,y,base-.035),material=M_STONE,col_name='殿前')
-    PADS.append((x,y,1.88,1.72,0,base-.08))
-    g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,base+.085))
+def build_main_hall_court(level):
+    """Lay a level paved court at the foot of the hall stairs."""
+    slabs = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
+             mat('M_court_stone_warm','#9e9078',rough=.94)]
+    # West landing shares the stair foot. The larger east court holds the censer.
+    for i,(left,right,front,back,nx,ny) in enumerate((
+        (-1.03,3.0,.81,1.43,6,1), (3.0,6.75,-2.15,1.43,6,5),
+    )):
+        cx,cy=(left+right)/2,(front+back)/2
+        w,d=right-left,back-front
+        bottom=min(level-.32,*(natural_height(x,y) for x in (left,right) for y in (front,back)))-.17
+        box(f'main_hall_court_{i}',(w,d,level-.018-bottom),(cx,cy,(level-.018+bottom)/2),
+            material=M_STONE,col_name='殿前')
+        PADS.append((cx,cy,w+.12,d+.12,0,level-.16))
+        dw,dd=w/nx,d/ny
+        for ix in range(nx):
+            for iy in range(ny):
+                box(f'main_hall_court_flag_{i}_{ix}_{iy}',(dw-.018,dd-.018,.055),
+                    (left+(ix+.5)*dw,front+(iy+.5)*dd,level-.0275),
+                    material=slabs[(ix*2+iy+i)%3],col_name='殿前')
+
+
+def build_censer(level):
+    g=_link(bpy.data.objects.new('main_hall_censer',None),None,(3.75,-.85,level))
     to_col(g,'殿前')
     bronze=mat('M_censer_bronze','#57523a',rough=.68,metal=.07)
     dark=mat('M_censer_patina','#414933',rough=.75,metal=.07)
@@ -1167,13 +1185,15 @@ def build_scene():
     gate=settle(build_hall,'gate',22,-26,0,0,-87,w=6.0,d=2.6,h_wall=2.8,h_eave=3.0,h_ridge=2.1,col_name='建築',passage=True)
     build_forecourt(gate,pond_level,maitreya)
     hx,hy,hz=main.location
-    # Follow the side of the lower halls, then enter the main court from its south steps.
+    court_level=hz-.42
+    # Follow the side of the lower halls, cross the court, then climb the front stairs.
     add_walk('main_hall_approach', [
         (3.6,-14.8,pond_level+.31),(4.7,-11,ground_height(4.7,-11)+.10),
-        (4.5,-4.2,ground_height(4.5,-4.2)+.13),(4.6,.1,ground_height(4.6,.1)+.15),
-        (hx,hy-6.0,hz-.42),(hx,hy-3.26,hz+.60)
+        (4.5,-4.2,ground_height(4.5,-4.2)+.13),(5.08,-2.15,court_level),
+        (5.08,.1,court_level),(hx,hy-6.0,court_level),(hx,hy-3.26,hz+.60)
     ],1.85)
-    build_censer()
+    build_main_hall_court(court_level)
+    build_censer(court_level)
     terrain = build_terrain()
     build_landscape()
     finish_forecourt()
@@ -1185,7 +1205,7 @@ def build_scene():
 PREVIEW_VIEWS = (
     ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
     ('gate', (35.5, -33.3, 5.15), (22, -26, 3.4), 41),
-    ('main_hall', (6.8, -9, 15), (0, 5.5, 11.15), 27),
+    ('main_hall', (7.1, -11.3, 15.5), (1.1, 4.75, 11.0), 27),
     ('forecourt', (42, -32.2, 12.5), (25.0, -31.4, 2.3), 34),
 )
 
