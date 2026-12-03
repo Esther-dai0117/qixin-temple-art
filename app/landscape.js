@@ -57,6 +57,7 @@ async function start() {
   const SEASON_PALETTES = {
     spring: {
       background: '#bfc7ab',
+      groundTint: [1.05, 1.06, 0.95],
       bamboo_leaf: '#7fa05a',
       pine: ['#2f5138', '#4f7040', '#72914f', '#93a65f'],
       ginkgo: ['#7d8a3e', '#a4a64c', '#bfb25a', '#d8c26c'],
@@ -67,6 +68,7 @@ async function start() {
     },
     summer: {
       background: '#aeb49a',
+      groundTint: [0.90, 1.04, 0.98],
       bamboo_leaf: '#5f8450',
       pine: ['#24402f', '#3f6036', '#5c7f43', '#789650'],
       ginkgo: ['#6e8439', '#8fa045', '#a8b150', '#c2bd60'],
@@ -77,6 +79,7 @@ async function start() {
     },
     autumn: {
       background: '#c8b28d',
+      groundTint: [1.28, 0.92, 0.62],
       bamboo_leaf: '#86a05c',
       pine: ['#2c4a36', '#48653d', '#648247', '#7d9253'],
       ginkgo: ['#b08b3a', '#cfae3f', '#e6c457', '#f2d878'],
@@ -87,6 +90,7 @@ async function start() {
     },
     winter: {
       background: '#cfcbbd',
+      groundTint: [1.30, 1.12, 0.95],
       bamboo_leaf: '#6d8755',
       pine: ['#1f3b2b', '#3a5431', '#506b3b', '#667f45'],
       ginkgo: ['#7d6f4a', '#968457', '#a99a68', '#b8ac7c'],
@@ -133,6 +137,17 @@ async function start() {
       leafMaterials.set(m.uuid, { material: m, group, index });
     }
   });
+  // 地面頂點色（terrain 的 COLOR_0）：M_ground 由 ShaderNodeVertexColor 驅動，
+  // 改 material.color 無效，須直接改 geometry.attributes.color。保存原始色供每季重算。
+  let groundColorAttr = null;
+  let originalGroundColors = null;
+  {
+    const terrainMesh = temple.getObjectByName('terrain');
+    if (terrainMesh?.isMesh && terrainMesh.geometry?.attributes?.color) {
+      groundColorAttr = terrainMesh.geometry.attributes.color;
+      originalGroundColors = groundColorAttr.array.slice();   // Float32Array 副本
+    }
+  }
   function applySeason(season) {
     const palette = SEASON_PALETTES[season];
     scene.background.set(palette.background);
@@ -141,8 +156,18 @@ async function start() {
       material.color.set(target);
       material.needsUpdate = true;
     }
-    // 地面 M_ground 由頂點色(terrain_ink)驅動，顏色經 ShaderNodeVertexColor 進 Base Color，
-    // 直接改 material.color 不生效，故地面不隨季節改色（草地四季差異小，葉子變色已足顯季節）。
+    // 地面頂點色隨季節乘 tint（保留草地紋理明暗，只偏移色相）
+    if (groundColorAttr && originalGroundColors) {
+      const [tr, tg, tb] = palette.groundTint;
+      const src = originalGroundColors;
+      const dst = groundColorAttr.array;
+      for (let i = 0; i < dst.length; i += 3) {
+        dst[i]     = Math.min(1, src[i]     * tr);
+        dst[i + 1] = Math.min(1, src[i + 1] * tg);
+        dst[i + 2] = Math.min(1, src[i + 2] * tb);
+      }
+      groundColorAttr.needsUpdate = true;
+    }
   }
   applySeason(currentSeason);
 
