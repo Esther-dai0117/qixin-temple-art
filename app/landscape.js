@@ -6,6 +6,7 @@ import { ElderGait } from './elder-gait.js';
 const canvas = document.querySelector('canvas');
 const status = document.getElementById('status');
 const overview = document.getElementById('overview');
+const forecourt = document.getElementById('forecourt');
 const walk = document.getElementById('walk');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
@@ -43,6 +44,11 @@ async function start() {
   for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
 
   const local = new THREE.Vector3();
+  temple.traverse(obj => {
+    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate)|forecourt_rock_|fenggan_(rail|post))/.test(obj.name)) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+  });
   const worldCenter = obj => obj.getWorldPosition(new THREE.Vector3());
   const segment = prefix => {
     const entries = [];
@@ -142,6 +148,11 @@ async function start() {
   function shoulderView(out, yaw, side) {
     return out.set(Math.sin(yaw+side*1.09)*4.4, 2.02, Math.cos(yaw+side*1.09)*4.4).add(local);
   }
+  const sunOffset = new THREE.Vector3(-8, 17, 10);
+  function aimLocalLight(position) {
+    sun.target.position.copy(position);
+    sun.position.copy(position).add(sunOffset);
+  }
   function follow(delta) {
     const yaw = root.rotation.y;
     local.set(root.position.x, root.position.y + 1.08, root.position.z);
@@ -163,8 +174,7 @@ async function start() {
     const blend = resetFollow ? 1 : 1 - Math.exp(-4 * delta);
     camera.position.lerp(frameOffset, blend);
     controls.target.lerp(local, blend);
-    sun.target.position.copy(root.position);
-    sun.position.copy(root.position).add(new THREE.Vector3(-8, 17, 10));
+    aimLocalLight(root.position);
     resetFollow = false;
   }
 
@@ -180,8 +190,23 @@ async function start() {
   overview.onclick = () => {
     following = false;
     view = 'overview';
+    sun.castShadow = false;
     controls.enabled = true;
     fitOverview();
+  };
+  forecourt.disabled = false;
+  forecourt.onclick = () => {
+    following = false;
+    view = 'forecourt';
+    controls.enabled = true;
+    controls.target.set(25,2.3,31.4);
+    if (camera.aspect < .85) camera.position.set(49,16,32.5);
+    else camera.position.set(42,12.5,32.2);
+    aimLocalLight(controls.target);
+    sun.castShadow = true;
+    sun.shadow.autoUpdate = false;
+    sun.shadow.needsUpdate = true;
+    controls.update();
   };
   if (censer && ash) {
     const ashes = new THREE.Box3().setFromObject(ash);
@@ -218,6 +243,9 @@ async function start() {
       }
       following = false;
       view = 'incense';
+      aimLocalLight(center);
+      sun.shadow.autoUpdate = false;
+      sun.shadow.needsUpdate = true;
       controls.enabled = true;
       controls.target.copy(center).add(new THREE.Vector3(0,.76,0));
       camera.position.copy(center).add(new THREE.Vector3(2.3,1.85,3.75));
@@ -298,6 +326,7 @@ async function start() {
       view = 'walk';
       controls.enabled = false;
       sun.castShadow = true;
+      sun.shadow.autoUpdate = true;
     };
   } catch (error) {
     status.hidden = false;

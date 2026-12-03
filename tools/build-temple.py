@@ -12,7 +12,7 @@
 產出（默認寫到腳本同級 ../out_temple/）：
     temple.glb            —— 單文件 GLB（含材質），供 Three.js 加載
     temple.blend          —— 可繼續編輯的工程
-    render_aerial.png / render_gate.png / render_main_hall.png —— 三張效果圖
+    render_aerial.png / render_gate.png / render_main_hall.png / render_forecourt.png —— 效果圖
 
 依賴：僅 Blender 內建，無外部包、無插件、無 MCP。
 寫法遵循 Blender 5.x 官方最佳實踐：數據 API 優先、bpy.ops 用 temp_override 包裹、
@@ -24,7 +24,9 @@ import bmesh
 import math
 import os
 import random
-from mathutils import Vector
+import struct
+import zlib
+from mathutils import Vector, noise
 
 # ============================================================
 # 0. 通用工具（源自 blender-arch-viz script-cookbook，經真機驗證）
@@ -947,9 +949,9 @@ def build_censer():
     PADS.append((x,y,1.88,1.72,0,base-.08))
     g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,base+.085))
     to_col(g,'殿前')
-    bronze=mat('M_censer_bronze','#829280',rough=.64,metal=.08)
-    dark=mat('M_censer_patina','#5d7568',rough=.69,metal=.08)
-    gilt=mat('M_censer_gilt','#bc9660',rough=.54,metal=.08)
+    bronze=mat('M_censer_bronze','#57523a',rough=.68,metal=.07)
+    dark=mat('M_censer_patina','#414933',rough=.75,metal=.07)
+    gilt=mat('M_censer_gilt','#a67740',rough=.62,metal=.10)
     ash=mat('M_censer_ash','#d0c6ae',rough=.98)
     censer_revolve('censer_belly',(
         (.18,.25),(.27,.32),(.42,.39),(.53,.50),(.56,.62),(.54,.72),(.48,.82),
@@ -978,6 +980,129 @@ def build_censer():
                        rotation=(math.pi/2,0,0))
         box(f'censer_ear_joint_{side}',(.15,.085,.16),(side*.495,0,.78),
             material=dark,col_name='殿前',parent=g)
+
+
+def textured_material(name, tint, profile):
+    """Pack two small seamless textures so the same surface works in Blender and glTF."""
+    size = 192
+    shifts = {'stone': (1, 1, 3), 'wood': (4, 1, 19), 'tile': (2, 3, 43)}
+    fx, fy, seed = shifts[profile]
+    base = tuple(int(tint[i:i+2],16) for i in (1,3,5))
+
+    def grain(u,v):
+        a,b = u*math.tau, v*math.tau
+        coarse = noise.noise_vector(Vector((math.cos(a)+seed, math.sin(a), math.cos(b)+math.sin(b))), noise_basis='PERLIN_ORIGINAL').x
+        fine = noise.noise_vector(Vector((3*math.cos(3*a)+seed, 3*math.sin(3*a), 3*math.cos(3*b)+3*math.sin(3*b))), noise_basis='PERLIN_ORIGINAL').y
+        if profile == 'wood':
+            fibers = math.sin(31*a+2.2*coarse+.44*math.sin(b))
+            return .44*coarse + .22*fine + .20*fibers
+        if profile == 'tile':
+            return .62*coarse+.31*fine+.08*math.sin(18*b+3.1*coarse)
+        seams = math.sin(9*a+5*b+3.5*coarse)
+        chip = max(0,.78-abs(seams))**2
+        return .50*coarse+.52*fine-.22*chip
+
+    heights = [grain(fx*x/size,fy*y/size) for y in range(size) for x in range(size)]
+    rng = random.Random(seed)
+    rgb_rows, normal_rows = [], []
+    for y in range(size):
+        rgb_pixels, normal_pixels = bytearray(), bytearray()
+        for x in range(size):
+            h = heights[y*size+x]
+            delta = h*(56 if profile=='stone' else 47)+rng.uniform(-4,4)
+            rgb_pixels.extend(int(min(255,max(0,value+delta))) for value in base)
+            dx = heights[y*size+(x+1)%size]-heights[y*size+(x-1)%size]
+            dy = heights[((y+1)%size)*size+x]-heights[((y-1)%size)*size+x]
+            n = Vector((-2.3*dx, 2.3*dy, 1)).normalized()
+            normal_pixels.extend(round((value*.5+.5)*255) for value in n)
+        rgb_rows.append(bytes(rgb_pixels))
+        normal_rows.append(bytes(normal_pixels))
+
+    def packed_image(label, rows, linear=False):
+        def chunk(tag, data):
+            return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data))
+        png = b'\x89PNG\r\n\x1a\n'
+        png += chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,2,0,0,0))
+        png += chunk(b'IDAT',zlib.compress(b''.join(b'\0'+row for row in rows)))
+        png += chunk(b'IEND',b'')
+        image = bpy.data.images.new(label,width=size,height=size)
+        image.filepath = label+'.png'
+        image.pack(data=png,data_len=len(png))
+        image.source='FILE'
+        if linear:
+            image.colorspace_settings.name='Non-Color'
+        return image
+
+    material = mat(name,tint,rough=.82 if profile=='stone' else .71)
+    nodes = material.node_tree.nodes
+    links = material.node_tree.links
+    shader = next(node for node in nodes if node.type=='BSDF_PRINCIPLED')
+    color = nodes.new('ShaderNodeTexImage')
+    color.image = packed_image(name+'_color',rgb_rows)
+    links.new(color.outputs['Color'],shader.inputs['Base Color'])
+    tex = nodes.new('ShaderNodeTexImage')
+    tex.image = packed_image(name+'_normal',normal_rows,linear=True)
+    nmap = nodes.new('ShaderNodeNormalMap')
+    nmap.inputs['Strength'].default_value = .54
+    links.new(tex.outputs['Color'],nmap.inputs['Color'])
+    links.new(nmap.outputs['Normal'],shader.inputs['Normal'])
+    return material
+
+
+def finish_forecourt():
+    stone = textured_material('M_forecourt_stone','#a18d70','stone')
+    wood = textured_material('M_gate_aged_timber','#81432e','wood')
+    tile = textured_material('M_gate_weathered_tile','#51483e','tile')
+
+    def dress(obj, material, scale, roof=False, timber=False):
+        # Stone uses world projection so adjacent treads share the same grain.
+        mesh = obj.data
+        uv = mesh.uv_layers.active or mesh.uv_layers.new(name='Surface')
+        for polygon in mesh.polygons:
+            axis = 2 if roof else max(range(3),key=lambda i: abs(polygon.normal[i]))
+            axes = ((1,2),(0,2),(0,1))[axis]
+            for i in polygon.loop_indices:
+                point = mesh.vertices[mesh.loops[i].vertex_index].co
+                if not timber and not roof:
+                    point = obj.matrix_world @ point
+                uv.data[i].uv = tuple(point[a]*scale for a in axes)
+        mesh.materials.clear()
+        mesh.materials.append(material)
+
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        if not obj.type=='MESH':
+            continue
+        if obj.name.startswith(('fenggan_', 'approach_outer_')) or obj.name=='gate_base':
+            dress(obj,stone,.74)
+        elif obj.name=='gate_roof':
+            dress(obj,tile,1.15,roof=True)
+        elif obj.name.startswith(('gate_col','gate_dg_','gate_eave_plate','gate_lintel')):
+            dress(obj,wood,1.35,timber=True)
+    rng = random.Random(934)
+    # Keep the bridge deck, outside steps and all planted trunks clear.
+    for index, (x,y,r) in enumerate((
+        (25.7,-37.6,.68),(24.3,-36.8,.74),(26.1,-34.9,.49),
+        (31.2,-36.8,.66),(32.3,-35.1,.91),(31.1,-33.0,.73),
+        (22.9,-39.1,1.0),(24.7,-38.2,.47),(27.1,-39.1,.54),
+        (31.2,-30.3,.60),(24.3,-33.0,.72),(25.2,-31.7,.47)
+    )):
+        if not planting_clear(x,y,.32):
+            continue
+        mesh = bpy.data.meshes.new(f'forecourt_rock_{index:02}')
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm,subdivisions=2,radius=1)
+        for v in bm.verts:
+            v.co *= rng.uniform(.76,1.17)
+            v.co.x *= r*1.32
+            v.co.y *= r*.84
+            v.co.z *= r*.68
+        bm.to_mesh(mesh)
+        bm.free()
+        obj=_link(bpy.data.objects.new(mesh.name,mesh),None,(x,y,ground_height(x,y)+.12*r))
+        to_col(obj,'石徑')
+        bpy.context.view_layer.update()
+        dress(obj,stone,1.5)
 
 
 # ============================================================
@@ -1051,12 +1176,40 @@ def build_scene():
     build_censer()
     terrain = build_terrain()
     build_landscape()
+    finish_forecourt()
     return terrain
 
 # ============================================================
 # 7. 渲染 + 導出
 # ============================================================
-def render_and_export(out_dir):
+PREVIEW_VIEWS = (
+    ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
+    ('gate', (35.5, -33.3, 5.15), (22, -26, 3.4), 41),
+    ('main_hall', (6.8, -9, 15), (0, 5.5, 11.15), 27),
+    ('forecourt', (42, -32.2, 12.5), (25.0, -31.4, 2.3), 34),
+)
+
+
+def render_preview(out_dir, view):
+    name, eye, target, lens = next(item for item in PREVIEW_VIEWS if item[0] == view)
+    sc = bpy.context.scene
+    cam(name, Vector(eye), Vector(target), lens=lens)
+    path = os.path.join(out_dir, f'render_{view}.png')
+    sc.render.filepath = path
+    # Only the hall close-up opens a sightline through the foreground hall.
+    foreground = bpy.data.objects['yuhua'].children_recursive if view == 'main_hall' else ()
+    hidden = [obj for obj in foreground if not obj.hide_render]
+    for obj in hidden:
+        obj.hide_render = True
+    try:
+        bpy.ops.render.render(write_still=True)
+    finally:
+        for obj in hidden:
+            obj.hide_render = False
+    return path
+
+
+def render_and_export(out_dir, selected_views=tuple(item[0] for item in PREVIEW_VIEWS)):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
     set_engine(realtime=True)
@@ -1074,30 +1227,10 @@ def render_and_export(out_dir):
     bpy.ops.export_scene.gltf(filepath=glb_path, export_format='GLB', export_apply=True)
 
     blend_path = os.path.join(out_dir, 'temple.blend')
-    views = (
-        ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
-        ('gate', (35.5, -33.3, 5.15), (22, -26, 3.4), 41),
-        ('main_hall', (6.8, -9, 15), (0, 5.5, 11.15), 27),
-    )
-    outs = []
-    for view, eye, target, lens in views:
-        cam(view, Vector(eye), Vector(target), lens=lens)
-        if view == 'aerial':
-            bpy.ops.wm.save_as_mainfile(filepath=blend_path)
-        path = os.path.join(out_dir, f'render_{view}.png')
-        sc.render.filepath = path
-        # The close-up opens a sightline through the foreground hall.
-        # The full panorama and both model exports retain the entire scene.
-        foreground = bpy.data.objects['yuhua'].children_recursive if view == 'main_hall' else ()
-        hidden = [obj for obj in foreground if not obj.hide_render]
-        for obj in hidden:
-            obj.hide_render = True
-        try:
-            bpy.ops.render.render(write_still=True)
-        finally:
-            for obj in hidden:
-                obj.hide_render = False
-        outs.append(path)
+    name, eye, target, lens = PREVIEW_VIEWS[0]
+    cam(name, Vector(eye), Vector(target), lens=lens)
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+    outs = [render_preview(out_dir, view) for view in selected_views]
     return outs, glb_path, blend_path
 
 # ============================================================

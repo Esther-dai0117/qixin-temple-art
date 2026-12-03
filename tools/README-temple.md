@@ -14,7 +14,7 @@ blender --background --python tools/build-temple.py
 
 ## 產出
 
-三張 PNG 預覽均為 1920 × 1080。
+PNG 預覽均為 1920 × 1080。
 
 | 檔案 | 說明 |
 | --- | --- |
@@ -22,7 +22,14 @@ blender --background --python tools/build-temple.py
 | [temple.glb](../out_temple/temple.glb) | 含材質及匾額貼圖的單一 3D 檔 |
 | [render_aerial.png](../out_temple/render_aerial.png) | 全寺鳥瞰 |
 | [render_gate.png](../out_temple/render_gate.png) | 山門與門前石階 |
+| [render_forecourt.png](../out_temple/render_forecourt.png) | 山門外至豐干橋的寫實材質樣段 |
 | [render_main_hall.png](../out_temple/render_main_hall.png) | 大雄寶殿斜前方取景，暫隱前景雨花殿以展示重檐、立面與殿前石階 |
+
+## 山門至石橋材質樣段
+
+沿用實際 3D 石階與橋面，給石材、舊木和灰瓦加上漫反射與法線貼圖。貼圖由腳本從固定種子生成，打包進 Blender 與 GLB，溪岸岩石保留立體輪廓。網頁點「山門石橋」可旋轉看細節。
+
+殿前香爐以深青褐色爐腹、暖銅色口沿和偏綠銅鏽表現青銅。點香前維持空爐。
 
 ## 古樹與植被
 
