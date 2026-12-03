@@ -1069,8 +1069,8 @@ async function start() {
   function aimRitual() {
     const side = ritualAngle.getAttribute('aria-pressed') === 'true';
     if (ritualPose === 'sit') {
-      controls.target.copy(localRitual.stage.position).add(new THREE.Vector3(.47,.75,.1));
-      camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.1,1.9,-4.1));
+      controls.target.copy(worldCenter(localRitual.figure)).y += .63;
+      camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.15,1.45,-2.3));
     } else if (side) {
       const position = localRitual.figure.position;
       controls.target.set(position.x,.80,position.z+.05);
@@ -1180,6 +1180,7 @@ async function start() {
     const minutes = Number(sitMinutes.value) || 3;
     const request = ++meditationRequest;
     meditation = { minutes, until: Date.now() + minutes * 60000, request };
+    status.hidden = true;
     sitMinutes.hidden = sitStart.hidden = true;
     sitCancel.hidden = sitTimer.hidden = false;
     updateMeditationTimer();
