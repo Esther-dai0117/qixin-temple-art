@@ -109,6 +109,11 @@ async function start() {
     M_metasequoia: 'metasequoia',
     M_understory: 'understory',
   };
+  // 小菩提樹葉片四季色（#22）：取自 offline 版 .heart-leaf 的四季 fill，保持視覺一致
+  const BODHI_LEAF_COLORS = {
+    spring: 0x8bab56, summer: 0x638e48, autumn: 0xdaaa59, winter: 0xd0b877,
+  };
+  let bodhiLeafMaterials = null;   // 小菩提樹葉片材質陣列，applySeason 換季時同步變色
   const seasonParam = new URLSearchParams(location.search).get('season');
   const SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter'];
   function monthSeason(month /* 0-11 */) {
@@ -169,6 +174,14 @@ async function start() {
       }
       groundColorAttr.needsUpdate = true;
     }
+    // 小菩提樹葉片換季變色（#22）：葉色取自 offline 版 .heart-leaf 四季色，保持視覺一致
+    if (bodhiLeafMaterials?.length) {
+      const leafColor = BODHI_LEAF_COLORS[season];
+      for (const m of bodhiLeafMaterials) {
+        m.color.set(leafColor);
+        m.needsUpdate = true;
+      }
+    }
   }
   applySeason(currentSeason);
 
@@ -219,6 +232,100 @@ async function start() {
       ?? ray.intersectObject(terrain, false)[0]?.point.y
       ?? 0;
   }
+  // ============================================================
+  // 小菩提樹（#22）：程序化生成一株 3D 小菩提樹，隨本機行持紀錄成長。
+  // 行持紀錄沿用 offline 版 key「qixin-temple-offline-v1」的 actions 結構，
+  // 兩版共享同一份紀錄，樹形一致、更新後不重複增長（project-plan 要求）。
+  // 成長：0 筆=樹苗；1 筆=長高+新芽；之後每筆添一葉，逐步成主枝/側枝/樹冠，
+  // 前幾次變化明顯、之後趨緩，葉量封頂 90（對齊 offline 版）。換季只變葉色、成長保留。
+  // ============================================================
+  const BODHI_STORE = 'qixin-temple-offline-v1';
+  const BODHI_MAX_LEAVES = 90;
+  const bodhiGroup = new THREE.Group();
+  bodhiGroup.name = '小菩提樹';
+  scene.add(bodhiGroup);
+  // 暫置於東側古銀杏（ancient_ginkgo_2_2，世界座標 9, 6.1）旁，作為「百年老樹旁的小菩提樹」。
+  // 禪堂與真正的百年菩提樹待 #14 補件後再定位；此處古銀杏暫代老樹，小樹依其東北側落位。
+  const bodhiX = 11.5, bodhiZ = 6.0;
+  bodhiGroup.position.set(bodhiX, heightAt(bodhiX, bodhiZ), bodhiZ);
+
+  const bodhiTrunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: .85 });
+  const bodhiLeafMaterial = new THREE.MeshStandardMaterial({ color: BODHI_LEAF_COLORS[currentSeason], roughness: .75 });
+  bodhiLeafMaterials = [bodhiLeafMaterial];
+
+  const bodhiTrunk = new THREE.Mesh(new THREE.CylinderGeometry(.06, .10, 1, 8), bodhiTrunkMaterial);
+  bodhiTrunk.castShadow = bodhiTrunk.receiveShadow = true;
+  bodhiTrunk.position.y = .5;
+  bodhiGroup.add(bodhiTrunk);
+
+  const bodhiLeafGeometry = new THREE.SphereGeometry(.14, 6, 5);
+  const bodhiLeaves = [];   // 每片葉子的 mesh 引用
+  const bodhiBranches = []; // 分枝網格
+
+  function readBodhiCount() {
+    try {
+      const stored = localStorage.getItem(BODHI_STORE);
+      if (!stored) return 0;
+      const parsed = JSON.parse(stored);
+      return Array.isArray(parsed?.actions) ? parsed.actions.length : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function rebuildBodhi(count) {
+    const capped = Math.min(count, BODHI_MAX_LEAVES);
+    for (const leaf of bodhiLeaves) leaf.parent?.remove(leaf);
+    for (const branch of bodhiBranches) branch.parent?.remove(branch);
+    bodhiLeaves.length = 0;
+    bodhiBranches.length = 0;
+
+    // 主幹隨葉數緩慢加高、加粗：0 筆樹苗、1 筆長高新芽、之後逐片添葉
+    const height = .55 + Math.min(capped, 24) * .12;
+    const trunkScale = .7 + Math.min(capped, 24) * .035;
+    bodhiTrunk.scale.set(trunkScale, height, trunkScale);
+    bodhiTrunk.position.y = height / 2;
+
+    // 分枝：葉數越多分枝越多（主枝→側枝），固定方向繞主幹向外、向上擴展樹冠
+    const branchCount = capped >= 2 ? Math.min(Math.floor((capped - 1) / 4) + 1, 5) : 0;
+    for (let b = 0; b < branchCount; b++) {
+      const ang = (b / branchCount) * Math.PI * 2 + .6;
+      const branchY = height * (.45 + (b % 3) * .18);
+      const branchLen = .45 + Math.min(capped, 24) * .05;
+      const branch = new THREE.Mesh(
+        new THREE.CylinderGeometry(.025, .05, branchLen, 6), bodhiTrunkMaterial);
+      branch.position.set(Math.sin(ang) * trunkScale * .25, branchY, Math.cos(ang) * trunkScale * .25);
+      branch.rotation.z = Math.cos(ang) * .9;
+      branch.rotation.x = -Math.sin(ang) * .9;
+      branch.castShadow = true;
+      bodhiGroup.add(branch);
+      bodhiBranches.push(branch);
+    }
+
+    // 葉片：樹苗即有 2 片基礎嫩葉，之後每筆添一葉（含 1 筆時的新芽），封頂 90
+    const leafTotal = Math.min(2 + capped, BODHI_MAX_LEAVES);
+    for (let i = 0; i < leafTotal; i++) {
+      const t = leafTotal <= 1 ? 0 : i / (leafTotal - 1);
+      const phi = t * Math.PI * .82;
+      const theta = i * 2.39996;   // 黃金角，均勻分佈
+      const radius = .28 + Math.min(t * 1.5, 1.1) * (1 + Math.min(capped, 24) * .03);
+      const leaf = new THREE.Mesh(bodhiLeafGeometry, bodhiLeafMaterial);
+      leaf.position.set(
+        Math.sin(phi) * Math.cos(theta) * radius,
+        height + .08 + Math.cos(phi) * radius * .8,
+        Math.sin(phi) * Math.sin(theta) * radius,
+      );
+      leaf.castShadow = true;
+      bodhiGroup.add(leaf);
+      bodhiLeaves.push(leaf);
+    }
+  }
+
+  rebuildBodhi(readBodhiCount());
+  window.addEventListener('storage', event => {
+    if (event.key === BODHI_STORE) rebuildBodhi(readBodhiCount());
+  });
+
   const pondCenters = pond.map(worldCenter);
   const closestStation = point => {
     let nearest = 0;
