@@ -12,6 +12,7 @@ const walk = document.getElementById('walk');
 const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
+const encounter = document.getElementById('encounter');
 const ritualControls = document.getElementById('ritual-controls');
 const mat = document.getElementById('mat');
 const kneelConfirm = document.getElementById('kneel-confirm');
@@ -244,6 +245,37 @@ async function start() {
 
   const root = new THREE.Group();
   scene.add(root);
+
+  // ============================================================
+  // 十二相遇點（#16）：把 index.html 樣段的 12 處相遇點，落到真 3D 全寺地面。
+  // 每點用 temple.glb 的實際建築幾何作錨（anchor 對象名），(x,z) 為世界座標；
+  // 站立高度由 heightAt(x,z) 精確取樣路面，腳貼地、經柱後合理遮擋。
+  // yaw 為角色面朝方向（弧度，atan2(x,z)，朝 -Z 北／+Z 南），
+  // 依「面朝中軸大殿或所臨建築」設定，可逐點微調。
+  // 對齊 index.html 的命名與語義：山門/溪橋/溪岸/池岸/池畔小徑(鐘樓)/殿前/
+  // 廊院(西配殿)/東廂(方丈)/古樹下/塔林(隋塔)/藏經閣前/後院。
+  // ============================================================
+  const ENCOUNTER_POINTS_3D = [
+    { id: 1,  name: '山門',     anchor: 'gate_base',            x: 22.0,  z: 26.0,  yaw: Math.PI * -0.5 },
+    { id: 2,  name: '溪橋',     anchor: 'fenggan_deck_6',       x: 29.0,  z: 36.45, yaw: Math.PI * 0.5  },
+    { id: 3,  name: '溪岸',     anchor: 'creek_surface',        x: -14.0, z: 36.0,  yaw: Math.PI * -0.5 },
+    { id: 4,  name: '池岸',     anchor: 'pond_side_path_000',   x: 0.2,   z: 21.8,  yaw: Math.PI * 0.5  },
+    { id: 5,  name: '池畔小徑', anchor: 'bell_tower_base',      x: -10.0, z: 17.5,  yaw: Math.PI * 0.5  },
+    { id: 6,  name: '殿前',     anchor: 'main_hall_court_0',    x: 0.0,   z: -1.7,  yaw: Math.PI  },
+    { id: 7,  name: '廊院',     anchor: 'anyang_base',          x: -18.4, z: 12.4,  yaw: Math.PI * 0.5  },
+    { id: 8,  name: '東廂',     anchor: 'fangzhang_base',       x: 13.3,  z: 0.5,   yaw: Math.PI * -0.5 },
+    { id: 9,  name: '古樹下',   anchor: 'ancient_ginkgo_2_2',   x: 16.0,  z: 6.0,   yaw: Math.PI * -0.5 },
+    { id: 10, name: '塔林',     anchor: 'sui_pagoda_retaining', x: -12.3, z: 30.5,  yaw: Math.PI * 0.5  },
+    { id: 11, name: '藏經閣前', anchor: 'library_base',         x: -16.4, z: -11.5, yaw: Math.PI * 0.5  },
+    { id: 12, name: '後院',     anchor: 'guanyin_base',         x: 8.0,   z: -30.0, yaw: Math.PI * 0.5  },
+  ];
+  // 站到某相遇點：以 heightAt 貼地，並朝 yaw 方向。
+  function standAtEncounter(point) {
+    const y = heightAt(point.x, point.z);
+    root.position.set(point.x, y, point.z);
+    root.rotation.y = point.yaw;
+    gait.resetStance();
+  }
   function fitOverview() {
     controls.target.set(4, 5, 5);
     if (camera.aspect < .85) camera.position.set(115, 125, 160);
@@ -596,6 +628,20 @@ async function start() {
   try {
     await changeWalker('elder', false);
     walk.disabled = speed.disabled = walker.disabled = false;
+    encounter.disabled = false;
+    encounter.onchange = () => {
+      if (!encounter.value) return;
+      const point = ENCOUNTER_POINTS_3D.find(p => String(p.id) === encounter.value);
+      if (!point) return;
+      leaveRitual();
+      following = false;
+      view = 'overview';
+      standAtEncounter(point);
+      root.visible = true;
+      showFollow();
+      status.hidden = false;
+      status.textContent = `相遇點 ${point.id} · ${point.name}（${point.anchor}）`;
+    };
     walker.onchange = async () => {
       leaveRitual();
       walk.disabled = speed.disabled = walker.disabled = true;
