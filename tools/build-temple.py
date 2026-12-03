@@ -377,6 +377,13 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                 material=M_WALL, col_name=col_name, parent=g)
         box(name + '_lintel', (opening + .25, d + .12, .32),
             (0, 0, z + h_wall - .16), material=M_WOOD, col_name=col_name, parent=g)
+        for side in (-1, 1):
+            x = side * (opening + pier) / 2
+            box(f'gate_stone_skirt_{side}', (pier + .09,d + .12,.33),
+                (x,0,z+.165), material=M_STONE,col_name=col_name,parent=g)
+            box(f'gate_architrave_{side}',(.115,.12,1.89),
+                (side*(opening/2+.025),d/2+.046,z+.945),material=M_STONE,
+                col_name=col_name,parent=g)
         mount_plaque(g, d/2 + .12, z + h_wall - .27, col_name)
     else:
         box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
@@ -710,14 +717,22 @@ def build_forecourt(gate,pond_level,maitreya):
             if i%3==0:
                 box(f'fenggan_post_{side}_{i}',(.22,.24,.47),
                     (x+side*.99,y,z+.22),material=M_STONE,col_name='石徑')
+    bridge_landing=bridge[-1][2]
+    apron=front[2]-.22
+    pave_terrace('temple_terrace_gate_apron',(23.55,27.25,-28.05,-24.42),apron,6,5)
+    build_gate_pebbles(apron)
+    pave_terrace('temple_terrace_bridge',(27.5,31.3,-32.7,-29.8),bridge_landing,5,4)
+    pave_terrace('temple_terrace_gate',(15.45,19.65,-27.45,-24.45),gz+.58,6,4)
     add_walk('approach_outer',[
-        bridge[-1],(29,-30.9,bridge[-1][2]),(26.8,gy,front[2]-.20),front
+        bridge[-1],(29,-30.45,bridge_landing-.025),(27.18,gy,apron-.024),
+        (24.54,front[1],apron-.024),front
     ],1.9)
     add_walk('approach_inner',[
-        back,(16.3,gy,gz+.54),(10.8,-23.8,gz+.65),
+        back,(16.3,gy,gz+.55),(10.8,-23.8,gz+.65),
         (5.1,-23.15,pond_level+.28),(5.35,-21.8,pond_level+.31)
     ],1.84)
     edge=pond_level+.31
+    pave_terrace('temple_terrace_pool',(4.56,7.50,-21.96,-14.60),edge,4,10)
     add_walk('pond_side_path',[
         (0,-21.8,edge),(5.35,-21.8,edge),(5.35,-14.75,edge),
         (3.6,-14.75,edge),(0,-14.75,edge)
@@ -942,30 +957,63 @@ def censer_revolve(name, profile, parent, location, material, sides=48, rotation
     return obj
 
 
-def build_main_hall_court(level):
-    """Lay a level paved court at the foot of the hall stairs."""
-    slabs = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
-             mat('M_court_stone_warm','#9e9078',rough=.94)]
-    # West landing shares the stair foot. The larger east court holds the censer.
-    for i,(left,right,front,back,nx,ny) in enumerate((
-        (-1.03,3.0,.81,1.43,6,1), (3.0,6.75,-2.15,1.43,6,5),
-    )):
-        cx,cy=(left+right)/2,(front+back)/2
-        w,d=right-left,back-front
-        bottom=min(level-.32,*(natural_height(x,y) for x in (left,right) for y in (front,back)))-.17
-        box(f'main_hall_court_{i}',(w,d,level-.018-bottom),(cx,cy,(level-.018+bottom)/2),
-            material=M_STONE,col_name='殿前')
-        PADS.append((cx,cy,w+.12,d+.12,0,level-.16))
-        dw,dd=w/nx,d/ny
+def pave_terrace(name, bounds, level, nx, ny):
+    left,right,front,back=bounds
+    cx,cy=(left+right)/2,(front+back)/2
+    w,d=right-left,back-front
+    bottom=min(level-.32,*(natural_height(x,y) for x in (left,right) for y in (front,back)))-.17
+    box(name,(w,d,level-.014-bottom),(cx,cy,(level-.014+bottom)/2),
+        material=M_STONE,col_name='石臺')
+    PADS.append((cx,cy,w+.12,d+.12,0,level-.15))
+    slab_materials = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
+                      mat('M_court_stone_warm','#9e9078',rough=.94)]
+    verts,faces=[],[]
+    dw,dd=w/nx,d/ny
+    for iy in range(ny):
         for ix in range(nx):
-            for iy in range(ny):
-                box(f'main_hall_court_flag_{i}_{ix}_{iy}',(dw-.018,dd-.018,.055),
-                    (left+(ix+.5)*dw,front+(iy+.5)*dd,level-.0275),
-                    material=slabs[(ix*2+iy+i)%3],col_name='殿前')
+            x,y=left+ix*dw,front+iy*dd
+            n=len(verts)
+            verts.extend(((x+.009,y+.009,level),(x+dw-.009,y+.009,level),
+                          (x+dw-.009,y+dd-.009,level),(x+.009,y+dd-.009,level)))
+            faces.append((n,n+1,n+2,n+3))
+    mesh=bpy.data.meshes.new(name+'_flags')
+    mesh.from_pydata(verts,[],faces)
+    for material in slab_materials:
+        mesh.materials.append(material)
+    for row in mesh.polygons:
+        iy,ix=divmod(row.index,nx)
+        row.material_index=(ix*2+iy)%3
+    mesh.update()
+    obj=_link(bpy.data.objects.new(mesh.name,mesh),None,(0,0,0))
+    to_col(obj,'石臺')
 
 
-def build_censer(level):
-    g=_link(bpy.data.objects.new('main_hall_censer',None),None,(3.75,-.85,level))
+def build_gate_pebbles(level):
+    stones = LandscapeMesh()
+    rng = random.Random(238)
+    for side in (-1,1):
+        for ix in range(23):
+            for iy in range(4):
+                x=24.05+ix*.125+rng.uniform(-.024,.024)
+                y=-26.06+side*(.63+iy*.111)+rng.uniform(-.025,.025)
+                r=rng.uniform(.043,.067)
+                stones.foliage((x,y,level+.002),(r,r*.78,.021),rng.choice((0,1,2)),rng,6)
+    stones.build('gate_pebble_bands',[
+        mat('M_pebble_warm','#8f8170',rough=.96), M_STONE,
+        mat('M_pebble_slate','#736f64',rough=.94)
+    ],(0,0,0))
+
+
+def build_main_hall_court(level):
+    for i,(bounds,nx,ny) in enumerate((
+        ((-6.75,6.75,.76,2.72),18,3),
+        ((3.85,6.75,-2.15,.76),4,4), ((-6.75,-3.85,-2.15,.76),4,4),
+    )):
+        pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny)
+
+
+def build_censer(x,y,level):
+    g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,level))
     to_col(g,'殿前')
     bronze=mat('M_censer_bronze','#57523a',rough=.68,metal=.07)
     dark=mat('M_censer_patina','#414933',rough=.75,metal=.07)
@@ -1003,7 +1051,7 @@ def build_censer(level):
 def textured_material(name, tint, profile):
     """Pack two small seamless textures so the same surface works in Blender and glTF."""
     size = 192
-    shifts = {'stone': (1, 1, 3), 'wood': (4, 1, 19), 'tile': (2, 3, 43)}
+    shifts = {'stone': (1, 1, 3), 'wood': (4, 1, 19), 'tile': (2, 3, 43), 'plaster': (1, 1, 31)}
     fx, fy, seed = shifts[profile]
     base = tuple(int(tint[i:i+2],16) for i in (1,3,5))
 
@@ -1016,6 +1064,8 @@ def textured_material(name, tint, profile):
             return .44*coarse + .22*fine + .20*fibers
         if profile == 'tile':
             return .62*coarse+.31*fine+.08*math.sin(18*b+3.1*coarse)
+        if profile == 'plaster':
+            return .86*coarse+.29*fine+.11*math.sin(5*a+1.2*coarse)
         seams = math.sin(9*a+5*b+3.5*coarse)
         chip = max(0,.78-abs(seams))**2
         return .50*coarse+.52*fine-.22*chip
@@ -1027,7 +1077,7 @@ def textured_material(name, tint, profile):
         rgb_pixels, normal_pixels = bytearray(), bytearray()
         for x in range(size):
             h = heights[y*size+x]
-            delta = h*(56 if profile=='stone' else 47)+rng.uniform(-4,4)
+            delta = h*({'stone':56,'plaster':70}.get(profile,47))+rng.uniform(-4,4)
             rgb_pixels.extend(int(min(255,max(0,value+delta))) for value in base)
             dx = heights[y*size+(x+1)%size]-heights[y*size+(x-1)%size]
             dy = heights[((y+1)%size)*size+x]-heights[((y-1)%size)*size+x]
@@ -1061,7 +1111,7 @@ def textured_material(name, tint, profile):
     tex = nodes.new('ShaderNodeTexImage')
     tex.image = packed_image(name+'_normal',normal_rows,linear=True)
     nmap = nodes.new('ShaderNodeNormalMap')
-    nmap.inputs['Strength'].default_value = .54
+    nmap.inputs['Strength'].default_value = .24 if profile=='plaster' else .45
     links.new(tex.outputs['Color'],nmap.inputs['Color'])
     links.new(nmap.outputs['Normal'],shader.inputs['Normal'])
     return material
@@ -1071,28 +1121,39 @@ def finish_forecourt():
     stone = textured_material('M_forecourt_stone','#a18d70','stone')
     wood = textured_material('M_gate_aged_timber','#81432e','wood')
     tile = textured_material('M_gate_weathered_tile','#51483e','tile')
+    plaster = textured_material('M_gate_weathered_plaster','#b97942','plaster')
 
-    def dress(obj, material, scale, roof=False, timber=False):
+    def dress(obj, material, scale, roof=False, timber=False, replace_slot=None):
         # Stone uses world projection so adjacent treads share the same grain.
         mesh = obj.data
         uv = mesh.uv_layers.active or mesh.uv_layers.new(name='Surface')
+        world_projection = not (timber or roof)
+        orientation = obj.matrix_world.to_3x3()
         for polygon in mesh.polygons:
-            axis = 2 if roof else max(range(3),key=lambda i: abs(polygon.normal[i]))
+            normal = orientation @ polygon.normal if world_projection else polygon.normal
+            axis = 2 if roof else max(range(3),key=lambda i: abs(normal[i]))
             axes = ((1,2),(0,2),(0,1))[axis]
             for i in polygon.loop_indices:
                 point = mesh.vertices[mesh.loops[i].vertex_index].co
-                if not timber and not roof:
+                if world_projection:
                     point = obj.matrix_world @ point
                 uv.data[i].uv = tuple(point[a]*scale for a in axes)
-        mesh.materials.clear()
-        mesh.materials.append(material)
+        if replace_slot is None:
+            mesh.materials.clear()
+            mesh.materials.append(material)
+        else:
+            mesh.materials[replace_slot] = material
 
     bpy.context.view_layer.update()
     for obj in bpy.context.scene.objects:
         if not obj.type=='MESH':
             continue
-        if obj.name.startswith(('fenggan_', 'approach_outer_')) or obj.name=='gate_base':
+        if obj.name.startswith(('fenggan_', 'approach_outer_', 'gate_stone_skirt_', 'gate_architrave_')) or obj.name=='gate_base':
             dress(obj,stone,.74)
+        elif obj.name.startswith('gate_pier_'):
+            dress(obj,plaster,.36)
+        elif obj.name.startswith('approach_wall_'):
+            dress(obj,plaster,.32,replace_slot=0)
         elif obj.name=='gate_roof':
             dress(obj,tile,1.15,roof=True)
         elif obj.name.startswith(('gate_col','gate_dg_','gate_eave_plate','gate_lintel')):
@@ -1185,15 +1246,32 @@ def build_scene():
     gate=settle(build_hall,'gate',22,-26,0,0,-87,w=6.0,d=2.6,h_wall=2.8,h_eave=3.0,h_ridge=2.1,col_name='建築',passage=True)
     build_forecourt(gate,pond_level,maitreya)
     hx,hy,hz=main.location
-    court_level=hz-.42
+    court_level=hz-.025
+    path_level=court_level-.035
+    low_terrace=natural_height(4.7,-11)-.02
+    mid_terrace=natural_height(4.6,-4.15)+.13
+    pave_terrace('temple_terrace_lower',(3.48,6.5,-12.70,-9.5),low_terrace,4,6)
+    pave_terrace('temple_terrace_middle',(3.25,6.65,-5.15,-3.03),mid_terrace,5,3)
+    rear_level=natural_height(0,12.5)+.15
+    upper_level=natural_height(0,21.1)+.15
+    pave_terrace('temple_terrace_rear',(-7.5,8.0,10.55,14.1),rear_level,20,5)
+    pave_terrace('temple_terrace_upper',(-7.35,8.0,19.35,21.92),upper_level,20,4)
+    halfway=(rear_level+upper_level)/2
+    pave_terrace('temple_terrace_rear_landing',(6.2,8.0,16.02,17.66),halfway,3,2)
+    add_walk('rear_terrace_steps',[
+        (7.1,14.0,rear_level),(7.1,16.08,halfway-.02),
+        (7.1,17.60,halfway-.02),(7.1,19.42,upper_level)
+    ],1.54)
     # Follow the side of the lower halls, cross the court, then climb the front stairs.
     add_walk('main_hall_approach', [
-        (3.6,-14.8,pond_level+.31),(4.7,-11,ground_height(4.7,-11)+.10),
-        (4.5,-4.2,ground_height(4.5,-4.2)+.13),(5.08,-2.15,court_level),
-        (5.08,.1,court_level),(hx,hy-6.0,court_level),(hx,hy-3.26,hz+.60)
+        (5.35,-14.75,pond_level+.31),(5.35,-12.65,low_terrace-.027),
+        (5.35,-9.58,low_terrace-.027),(4.5,-5.1,mid_terrace-.027),
+        (4.5,-3.08,mid_terrace-.027),(5.08,-2.15,path_level),
+        (5.08,.82,path_level),(2.25,1.55,path_level),(1.48,2.67,path_level),
+        (hx,2.67,path_level),(hx,hy-3.26,hz+.60)
     ],1.85)
     build_main_hall_court(court_level)
-    build_censer(court_level)
+    build_censer(hx,1.42,court_level)
     terrain = build_terrain()
     build_landscape()
     finish_forecourt()
@@ -1204,8 +1282,8 @@ def build_scene():
 # ============================================================
 PREVIEW_VIEWS = (
     ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
-    ('gate', (35.5, -33.3, 5.15), (22, -26, 3.4), 41),
-    ('main_hall', (7.1, -11.3, 15.5), (1.1, 4.75, 11.0), 27),
+    ('gate', (32.9, -28.75, 4.5), (22.5, -26, 3.14), 29),
+    ('main_hall', (5.8, -13.7, 15.9), (0, 4.25, 11.05), 25),
     ('forecourt', (42, -32.2, 12.5), (25.0, -31.4, 2.3), 34),
 )
 

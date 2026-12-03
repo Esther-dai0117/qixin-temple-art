@@ -45,7 +45,7 @@ async function start() {
 
   const local = new THREE.Vector3();
   temple.traverse(obj => {
-    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate)|forecourt_rock_|fenggan_(rail|post))/.test(obj.name)) return;
+    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post))/.test(obj.name)) return;
     obj.castShadow = true;
     obj.receiveShadow = true;
   });
@@ -65,7 +65,14 @@ async function start() {
   const terrain = temple.getObjectByName('terrain');
   const censer = temple.getObjectByName('main_hall_censer');
   const ash = temple.getObjectByName('censer_ash');
-  const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall, ...segment('main_hall_court'), mainBase];
+  const terraces = [];
+  temple.traverse(obj => {
+    if (obj.isMesh && obj.name.startsWith('temple_terrace_') && !obj.name.includes('_flags')) {
+      terraces.push(obj);
+    }
+  });
+  const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall,
+    ...terraces, ...segment('main_hall_court'), mainBase];
   if (!terrain || casting.some(obj => !obj) || [bridge,outer,inner,pond,hall].some(list => !list.length)) {
     throw new Error('全寺模型缺少石徑、橋面或臺階');
   }
@@ -248,7 +255,7 @@ async function start() {
       sun.shadow.needsUpdate = true;
       controls.enabled = true;
       controls.target.copy(center).add(new THREE.Vector3(0,.76,0));
-      camera.position.copy(center).add(new THREE.Vector3(2.45,2.1,4.0));
+      camera.position.copy(center).add(new THREE.Vector3(2.72,1.85,.58));
       controls.update();
     }
     incense.disabled = false;
