@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { ElderGait } from './elder-gait.js';
+import { createLayRitual } from './lay-ritual.js';
 
 const canvas = document.querySelector('canvas');
 const status = document.getElementById('status');
@@ -11,10 +12,14 @@ const walk = document.getElementById('walk');
 const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
+const ritualControls = document.getElementById('ritual-controls');
+const mat = document.getElementById('mat');
+const kneelConfirm = document.getElementById('kneel-confirm');
+const ritualAngle = document.getElementById('ritual-angle');
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.5));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -126,6 +131,24 @@ async function start() {
 
   let gait, following = false, phase = 'ready', resetFollow = true;
   let view = 'overview';
+  const localRitual = createLayRitual();
+  localRitual.stage.visible = false;
+  scene.add(localRitual.stage);
+  const ritualModels = new Map();
+  const ritualButtons = ['palms', 'kneel', 'sit'].map(id => document.getElementById(id));
+  let ritualRequest = 0;
+  let ritualPose;
+
+  function leaveRitual() {
+    ritualRequest++;
+    ritualPose = undefined;
+    localRitual.stage.visible = false;
+    temple.visible = true;
+    scene.background.set('#bbbfa9');
+    document.body.classList.remove('ritual-view');
+    mat.hidden = kneelConfirm.hidden = ritualAngle.hidden = true;
+    ritualButtons.forEach(button => { button.disabled = false; });
+  }
   const frameOffset = new THREE.Vector3();
   const alternate = new THREE.Vector3();
   const feet = new THREE.Vector3();
@@ -196,6 +219,7 @@ async function start() {
   applySize();
   overview.disabled = false;
   overview.onclick = () => {
+    leaveRitual();
     following = false;
     view = 'overview';
     sun.castShadow = false;
@@ -204,6 +228,7 @@ async function start() {
   };
   forecourt.disabled = false;
   forecourt.onclick = () => {
+    leaveRitual();
     following = false;
     view = 'forecourt';
     controls.enabled = true;
@@ -244,6 +269,7 @@ async function start() {
     const pointer = new THREE.Vector2();
     const down = new THREE.Vector2();
     function lightIncense() {
+      leaveRitual();
       if (sticks.parent === null) {
         censer.add(sticks);
         incense.textContent = '已點三炷香';
@@ -263,6 +289,7 @@ async function start() {
     incense.onclick = lightIncense;
     canvas.addEventListener('pointerdown', event => down.set(event.clientX,event.clientY));
     canvas.addEventListener('pointerup', event => {
+      if (view === 'ritual') return;
       if (!event.isPrimary || Math.hypot(event.clientX-down.x,event.clientY-down.y)>7) return;
       const bounds = canvas.getBoundingClientRect();
       pointer.set(2*(event.clientX-bounds.left)/bounds.width-1,1-2*(event.clientY-bounds.top)/bounds.height);
@@ -282,11 +309,13 @@ async function start() {
       walk.textContent = '繼續步行';
       walk.disabled = false;
       walker.disabled = false;
+      ritualButtons.forEach(button => { button.disabled = false; });
     }
     if (phase === 'walking' && !gait.busy) {
       phase = 'done';
       walk.textContent = '重走石徑';
       walker.disabled = false;
+      ritualButtons.forEach(button => { button.disabled = false; });
     }
     if (following) follow(delta);
     controls.update();
@@ -307,6 +336,7 @@ async function start() {
     gait.resetStance();
   }
   function showFollow() {
+    leaveRitual();
     root.visible = true;
     following = resetFollow = true;
     view = 'walk';
@@ -325,7 +355,7 @@ async function start() {
     root.add(model);
     let nextGait;
     try {
-      nextGait = new ElderGait(root, model);
+      nextGait = new ElderGait(root, model, role !== 'elder');
     } catch (error) {
       root.remove(model);
       throw error;
@@ -333,6 +363,7 @@ async function start() {
     if (currentModel) root.remove(currentModel);
     currentModel = model;
     currentRole = role;
+    ritualControls.hidden = role === 'elder';
     gait = nextGait;
     gait.groundHeight = heightAt;
     gait.sampleFootGround = true;
@@ -347,10 +378,104 @@ async function start() {
     }
   }
 
+  function aimRitual() {
+    const side = ritualAngle.getAttribute('aria-pressed') === 'true';
+    if (ritualPose === 'sit') {
+      controls.target.set(-.10,.58,-.22);
+      camera.position.set(1.24,1.62,-3.62);
+    } else if (side) {
+      const position = localRitual.figure.position;
+      controls.target.set(position.x,.80,position.z+.05);
+      camera.position.set(position.x+3.08,1.62,position.z-.45);
+    } else {
+      controls.target.set(0,1.00,.53);
+      camera.position.set(2.32,2.58,-5.8);
+    }
+    controls.update();
+  }
+
+  async function showRitual(pose, waiting = false, keepCamera = false) {
+    if (currentRole === 'elder' || gait.busy) return;
+    const request = ++ritualRequest;
+    const suffix = waiting ? '' : '-' + pose;
+    const url = '../characters/laypeople/3d/' + currentRole + suffix + '.glb';
+    ritualButtons.forEach(button => { button.disabled = true; });
+    try {
+      if (!ritualModels.has(url)) {
+        ritualModels.set(url, loader.loadAsync(url).then(gltf => gltf.scene).catch(error => {
+          ritualModels.delete(url);
+          throw error;
+        }));
+      }
+      const model = await ritualModels.get(url);
+      if (request !== ritualRequest) return;
+      model.scale.copy(currentModel.scale);
+      model.position.y = waiting || pose === 'palms' ? currentModel.position.y : 0;
+      following = root.visible = false;
+      status.hidden = true;
+      ritualPose = pose;
+      view = 'ritual';
+      document.body.classList.add('ritual-view');
+      temple.visible = false;
+      scene.background.set(pose === 'sit' ? '#a6af8b' : '#ab8b67');
+      localRitual.stage.visible = true;
+      localRitual.place(pose, model, Number(mat.value), waiting);
+      mat.hidden = pose !== 'kneel';
+      kneelConfirm.hidden = !waiting;
+      ritualAngle.hidden = pose === 'sit';
+      controls.enabled = true;
+      if (!keepCamera) {
+        ritualAngle.setAttribute('aria-pressed','false');
+        ritualAngle.textContent = '看側面';
+        aimRitual();
+      }
+      aimLocalLight(controls.target);
+      sun.castShadow = true;
+      sun.shadow.autoUpdate = false;
+      sun.shadow.needsUpdate = true;
+      controls.update();
+    } catch (error) {
+      if (request !== ritualRequest) return;
+      status.hidden = false;
+      status.textContent = '行持姿勢載入失敗，請再試一次。';
+      console.error(error);
+    } finally {
+      if (request === ritualRequest) ritualButtons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  ritualButtons.forEach(button => {
+    button.onclick = () => showRitual(button.id, button.id === 'kneel');
+  });
+  mat.onchange = () => showRitual('kneel', true, true);
+  kneelConfirm.onclick = () => showRitual('kneel', false, true);
+  ritualAngle.onclick = () => {
+    const sideways = ritualAngle.getAttribute('aria-pressed') !== 'true';
+    ritualAngle.setAttribute('aria-pressed', String(sideways));
+    ritualAngle.textContent = sideways ? '回正視角' : '看側面';
+    aimRitual();
+  };
+  const matRay = new THREE.Raycaster();
+  const matPointer = new THREE.Vector2();
+  const matDown = new THREE.Vector2();
+  canvas.addEventListener('pointerdown', event => matDown.set(event.clientX,event.clientY));
+  canvas.addEventListener('pointerup', event => {
+    if (ritualPose !== 'kneel' || !event.isPrimary ||
+      Math.hypot(event.clientX-matDown.x,event.clientY-matDown.y) > 7) return;
+    const rect = canvas.getBoundingClientRect();
+    matPointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);
+    matRay.setFromCamera(matPointer,camera);
+    const hit = matRay.intersectObjects(localRitual.mats, false)[0];
+    if (!hit) return;
+    mat.value = String(localRitual.mats.indexOf(hit.object));
+    mat.onchange();
+  });
+
   try {
     await changeWalker('elder', false);
     walk.disabled = speed.disabled = walker.disabled = false;
     walker.onchange = async () => {
+      leaveRitual();
       walk.disabled = speed.disabled = walker.disabled = true;
       try {
         await changeWalker(walker.value, true);
@@ -387,6 +512,7 @@ async function start() {
       walk.textContent = '停留';
       walker.disabled = true;
       showFollow();
+      ritualButtons.forEach(button => { button.disabled = true; });
     };
   } catch (error) {
     status.hidden = false;

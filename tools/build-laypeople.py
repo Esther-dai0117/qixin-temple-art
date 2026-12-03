@@ -92,7 +92,13 @@ class Character:
         tubes=[(p,width*.50,.009) for p in points]
         self.tube(tubes,color,9)
 
-    def build(self):
+    def shoe_pair(self, x):
+        self.loft([(x,-.041,.003,.041,.103),(x,-.041,.014,.049,.111),
+                   (x,-.041,.022,.048,.109)],self.sole,sides=28)
+        self.loft([(x,-.041,.020,.047,.108),(x,-.034,.043,.046,.101),
+                   (x,-.006,.077,.040,.070),(x,.003,.088,.032,.047)],self.shoe,sides=28)
+
+    def build(self, pose='walk'):
         female=self.female
         half=.171 if female else .192
         self.loft([(0,0,.685,half*.96,.123),(0,0,.75,half*.96,.118),
@@ -108,21 +114,29 @@ class Character:
         for z in (1.07,.998,.922):
             self.form((-.075,-.111,z),(.029,.012,.009),self.trim,12)
             self.form((-.076,-.121,z+.001),(.011,.010,.011),self.cloth,12)
-        if female:
+        if pose in ('kneel','sit'):
+            offset = .55 if pose=='kneel' else .58
+            self.make_head()
+            self.vertices = [(x,y,z-offset) for x,y,z in self.vertices]
+            self.seated_legs(pose)
+        elif female:
             self.loft([(0,0,.123,.208,.139),(0,0,.17,.212,.138),
                        (0,.01,.32,.195,.128),(0,.01,.53,.173,.121),(0,.01,.73,.144,.107)],
                        self.lower,.065,42)
         for side in (-1,1):
             x=side*(.082 if female else .095)
-            if not female:
+            if pose not in ('kneel','sit') and not female:
                 self.loft([(x,0,.095,.060,.059),(x,.01,.142,.071,.062),(x,.01,.265,.078,.067),
                            (x,.01,.44,.086,.078),(x,.007,.66,.098,.092),(x,.0,.78,.088,.087)],
                            self.lower,.053)
-            else:
+            elif pose not in ('kneel','sit'):
                 self.loft([(x,0,.077,.031,.037),(x,0,.14,.033,.039),(x,.007,.70,.04,.044)],self.lower)
-            self.form((x,-.036,.048),(.054,.092,.042),self.shoe)
-            self.form((x,-.038,.014),(.054,.092,.012),self.sole)
+            if pose not in ('kneel','sit'):
+                self.shoe_pair(x)
             shoulder=side*half
+            if pose != 'walk':
+                self.ritual_arm(side,shoulder,pose)
+                continue
             # Lower the arms in the walking pose, retaining the references' wide cuffs.
             self.tube([((shoulder-side*.052,.010,1.262),.045,.061),
                        ((shoulder+side*.015,.007,1.220),.072,.074),
@@ -138,7 +152,59 @@ class Character:
                 self.form((hand+(finger-1.5)*.010,-.117,.820-.004*(finger in (1,2))),
                           (.0065,.008,.021),self.skin,10)
             self.form((hand-side*.026,-.116,.844),(.008,.010,.024),self.skin,11)
-        self.make_head()
+        if pose not in ('kneel','sit'):
+            self.make_head()
+
+    def seated_legs(self, pose):
+        if pose == 'kneel':
+            for side in (-1,1):
+                x=side*.095
+                self.tube([((x,.02,.235),.092,.091),((x,-.17,.121),.086,.077),
+                           ((x,-.22,.070),.074,.067),((x,-.083,.060),.057,.053),
+                           ((x,.12,.038),.038,.033)],self.lower,22)
+                self.form((x,.18,.037),(.043,.073,.033),self.shoe)
+            if self.female:
+                self.form((0,-.062,.126),(.203,.235,.113),self.lower,34)
+            return
+        for side in (-1,1):
+            y=-.180 if side == 1 else -.218
+            self.tube([((side*.095,.015,.175),.106,.087),
+                       ((side*.236,-.123,.112),.096,.085),
+                       ((side*.220,-.201,.091),.085,.077),
+                       ((side*.06,y,.078),.064,.065),
+                       ((-side*.117,y,.071),.043,.056)],self.lower,26)
+            self.form((-side*.136,y,.075),(.061,.048,.039),self.shoe)
+        if self.female:
+            self.loft([(0,-.044,.027,.232,.185),(0,-.041,.073,.300,.221),
+                       (0,-.042,.123,.291,.204),(0,-.021,.181,.193,.153),
+                       (0,0,.220,.137,.105)],self.lower,.064,42)
+
+    def ritual_arm(self, side, shoulder, pose):
+        offset = {'kneel': .55,'sit': .58,'palms': 0}[pose]
+        cuff = (side*(.123 if pose=='sit' else .044),-.207 if pose=='sit' else -.222,
+                .263 if pose=='sit' else .965-offset)
+        elbow = (shoulder+side*.070,-.023,.985-offset)
+        self.tube([((shoulder-side*.079,.007,1.221-offset),.055,.068),
+                   ((shoulder-side*.016,.006,1.206-offset),.067,.067),
+                   ((shoulder+side*.045,-.004,1.105-offset),.073,.077),
+                   (elbow,.071,.069),
+                   (((elbow[0]+cuff[0])*.5,(elbow[1]+cuff[1])*.5,(elbow[2]+cuff[2])*.5),.056,.053),
+                   (cuff,.048,.048)],self.cloth,24)
+        self.form(cuff,(.051,.048,.053),self.trim,24)
+        if pose=='sit':
+            # The visitor's own left hand rests above the right. Only thumbs and
+            # index fingers project beyond the overlapped palms.
+            self.form((side*.061,-.222,.253+side*.013),(.070,.032,.017),self.skin)
+            self.form((side*.015,-.256,.253+side*.013),(.046,.010,.009),self.skin,16)
+            self.tube([((side*.085,-.221,.258+side*.013),.009,.010),
+                       ((side*.039,-.211,.281),.009,.010),
+                       ((side*.005,-.216,.290),.008,.008)],self.skin,14)
+            return
+        self.form((side*.013,-.240,1.010-offset),(.014,.035,.050),self.skin)
+        for finger in range(4):
+            self.form((side*.009,-.267+finger*.014,1.064-offset-abs(finger-1)*.008),
+                      (.0085,.0075,.039),self.skin,12)
+        self.form((side*.011,-.203,1.027-offset),(.012,.013,.029),self.skin,16)
 
     def make_head(self):
         f=self.female
@@ -220,6 +286,7 @@ def rig(path, female):
         return t*t*(3-2*t)
 
     for primitive in model['meshes'][0]['primitives']:
+        material_name=model['materials'][primitive['material']]['name']
         p=model['accessors'][primitive['attributes']['POSITION']]
         view=model['bufferViews'][p['bufferView']]
         offset=view.get('byteOffset',0)+p.get('byteOffset',0)
@@ -228,7 +295,7 @@ def rig(path, female):
         for i in range(p['count']):
             x,y,z=struct.unpack_from('<fff',data,offset+i*stride)
             side=1 if x<0 else 4
-            if y<.086:
+            if material_name in ('布鞋','鞋底') or y<.077:
                 pairs=[(side+2,1.)]
             elif y>=.77:
                 pairs=[(0,1.)]
@@ -289,10 +356,13 @@ if __name__ == '__main__':
     dest=Path(__file__).resolve().parents[1]/'characters'/'laypeople'/'3d'
     dest.mkdir(parents=True,exist_ok=True)
     for character,female in (('man',False),('woman',True)):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        figure=Character(female)
-        figure.build()
-        figure.object('Laywoman' if female else 'Layman')
-        path=dest/(character+'.glb')
-        bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB')
-        rig(path,female)
+        for pose in ('walk','palms','kneel','sit'):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            figure=Character(female)
+            figure.build(pose)
+            figure.object('Laywoman' if female else 'Layman')
+            suffix = '' if pose == 'walk' else '-'+pose
+            path=dest/(character+suffix+'.glb')
+            bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB')
+            if pose == 'walk':
+                rig(path,female)

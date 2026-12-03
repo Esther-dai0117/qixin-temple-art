@@ -5,6 +5,7 @@
 ## 離線整合版
 
 - [下載離線單檔](offline/index.html?raw=1)。儲存為 `index.html` 後用瀏覽器開啟。全寺 3D 總覽、六處步行去向和各殿的立體場景均內嵌，許願與追思等紀錄保存於本機。
+- [下載 3D 手機動作測試版](offline/landscape.html?raw=1)。儲存為 `landscape.html` 後用瀏覽器開啟。選擇男居士或女居士即可試走石橋，或查看合十、選拜墊跪拜及盤坐。模型和程式均內嵌。
 - [最新版國風鳥瞰圖](maps/guofeng-aerial-aligned-gate.png)。山門、放生池、大雄寶殿與後方殿堂沿同一條中軸。
 - [WorkBuddy 的 3D 開發樣段](app/) 可另行開啟。
 

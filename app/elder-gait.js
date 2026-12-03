@@ -6,17 +6,20 @@ const STEP_LIFT = 0.12;
 const STANCE_LEAD = 0.15;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
+const SIDE = new THREE.Vector3(1, 0, 0);
 const smooth = t => t * t * (3 - 2 * t);
 const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 export class ElderGait {
-  constructor(root, model) {
+  constructor(root, model, layperson = false) {
     this.root = root;
     this.model = model;
     // 地形高度回調：groundHeight(x, z) -> y。預設平地（返回 0），
     // 有真 3D 石徑時由外部注入 pathGroundY，讓腳底貼到橋/台階高度。
     this.groundHeight = () => 0;
     this.sampleFootGround = false;
+    this.stride = layperson ? { speed: .68, length: .33, lift: .058, lead: .115, roll: .16, stairLift: .6 }
+      : { speed: WALK_SPEED, length: MAX_STEP, lift: STEP_LIFT, lead: STANCE_LEAD, roll: 0, stairLift: 0 };
     this.legs = ['L', 'R'].map(side => {
       const thigh = model.getObjectByName('ElderThigh' + side);
       const shin = model.getObjectByName('ElderShin' + side);
@@ -28,7 +31,7 @@ export class ElderGait {
         thigh, shin, foot, hip: thigh.position.clone(),
         upper: shin.position.length(), lower: foot.position.length(),
         restAnkle: thigh.position.clone().add(shin.position).add(foot.position),
-        target: new THREE.Vector3(), yaw: 0,
+        target: new THREE.Vector3(), yaw: 0, pitch: 0,
       };
     });
     this.rate = 1;
@@ -50,8 +53,25 @@ export class ElderGait {
     const ankle = leg.restAnkle.clone().multiplyScalar(this.model.scale.x)
       .add(this.model.position).applyAxisAngle(UP, yaw).add(position)
       .add(new THREE.Vector3(Math.sin(yaw) * lead, 0, Math.cos(yaw) * lead));
-    if (this.sampleFootGround) ankle.y += this.groundAt(ankle) - position.y;
+    if (this.sampleFootGround) {
+      if (this.stride.roll) {
+        const sole = ankle.clone().add(new THREE.Vector3(Math.sin(yaw)*.041,0,Math.cos(yaw)*.041));
+        ankle.y += this.groundAt(sole) - position.y;
+      } else {
+        ankle.y += this.groundAt(ankle) - position.y;
+      }
+    }
     return ankle;
+  }
+
+  landingPitch(ankle, yaw) {
+    if (!this.sampleFootGround || !this.stride.roll) return 0;
+    const heading = new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    const toe = this.groundAt(ankle.clone().addScaledVector(heading,.121));
+    const heel = this.groundAt(ankle.clone().addScaledVector(heading,-.039));
+    const rise = toe - heel;
+    // Follow bridge slopes. Keep the sole flat across discrete stair edges.
+    return Math.abs(rise) < .085 ? -Math.atan2(rise,.16) : 0;
   }
 
   resetStance() {
@@ -61,6 +81,7 @@ export class ElderGait {
     for (const leg of this.legs) {
       leg.target.copy(this.ankleAt(leg, this.root.position, this.root.rotation.y));
       leg.yaw = this.root.rotation.y;
+      leg.pitch = this.landingPitch(leg.target, leg.yaw);
     }
     this.pose();
   }
@@ -75,6 +96,7 @@ export class ElderGait {
     const shinDirection = new THREE.Vector3();
     const inverseThigh = new THREE.Quaternion();
     const desiredFoot = new THREE.Quaternion();
+    const pitch = new THREE.Quaternion();
     for (const leg of this.legs) {
       leg.thigh.position.copy(leg.hip);
       const hip = leg.thigh.position;
@@ -97,6 +119,7 @@ export class ElderGait {
       shinDirection.subVectors(ankle, knee).normalize().applyQuaternion(inverseThigh);
       leg.shin.quaternion.setFromUnitVectors(DOWN, shinDirection);
       desiredFoot.setFromAxisAngle(UP, angleDelta(this.root.rotation.y, leg.yaw));
+      desiredFoot.multiply(pitch.setFromAxisAngle(SIDE, leg.pitch));
       leg.foot.quaternion.copy(leg.shin.quaternion).invert().multiply(inverseThigh).multiply(desiredFoot);
     }
   }
@@ -136,14 +159,14 @@ export class ElderGait {
         for (const step of this.queue.slice(start)) step.routeIndex = i;
       }
       yaw = heading;
-      const count = Math.ceil(length / MAX_STEP);
+      const count = Math.ceil(length / this.stride.length);
       for (let j = 1; j <= count; j++) {
         const position = from.clone().lerp(to, j / count);
         if (this.sampleFootGround) position.y = this.groundAt(position);
         this.queue.push({
           position, yaw,
-          duration: Math.max(.16, length / count / WALK_SPEED),
-          lead: STANCE_LEAD, routeIndex: i,
+          duration: Math.max(.20, length / count / this.stride.speed),
+          lead: this.stride.lead, routeIndex: i,
         });
       }
     }
@@ -185,11 +208,12 @@ export class ElderGait {
         const foot = command.foot ?? this.nextFoot;
         this.nextFoot = 1 - foot;
         const leg = this.legs[foot];
+        const footTo = this.ankleAt(leg, command.position, command.yaw, command.lead);
         this.step = {
           ...command, foot, elapsed: 0,
           rootFrom: this.root.position.clone(), yawFrom: this.root.rotation.y,
-          footFrom: leg.target.clone(), footYawFrom: leg.yaw,
-          footTo: this.ankleAt(leg, command.position, command.yaw, command.lead),
+          footFrom: leg.target.clone(), footYawFrom: leg.yaw, pitchFrom: leg.pitch,
+          footTo, pitchTo: this.landingPitch(footTo, command.yaw),
         };
       }
       const step = this.step;
@@ -203,7 +227,11 @@ export class ElderGait {
       this.root.rotation.y = step.yawFrom + angleDelta(step.yawFrom, step.yaw) * smooth(t);
       const leg = this.legs[step.foot];
       leg.target.lerpVectors(step.footFrom, step.footTo, smooth(t));
-      leg.target.y += STEP_LIFT * Math.sin(Math.PI * t) ** 2;
+      const clearance = Math.sin(Math.PI * t) ** 2;
+      const rise = step.footTo.y - step.footFrom.y;
+      leg.target.y += (this.stride.lift + Math.abs(rise) * this.stride.stairLift) * clearance;
+      leg.pitch = THREE.MathUtils.lerp(step.pitchFrom,step.pitchTo,smooth(t)) +
+        this.stride.roll * Math.sin(2 * Math.PI * t) * clearance;
       leg.yaw = step.footYawFrom + angleDelta(step.footYawFrom, step.yaw) * smooth(t);
       if (t >= 1 - 1e-8) {
         this.steps++;
