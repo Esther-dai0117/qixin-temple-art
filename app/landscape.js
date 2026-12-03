@@ -49,6 +49,103 @@ async function start() {
   temple.updateMatrixWorld(true);
   for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
 
+  // ============================================================
+  // 四季（#15）：按月份自動選季，替換葉子材質顏色。
+  // 春嫩綠、夏濃綠、秋銀杏轉金楓葉轉紅、冬闊葉枯褐松竹留青。
+  // 可用 ?season=spring|summer|autumn|winter 強制指定，便於驗收。
+  // ============================================================
+  const SEASON_PALETTES = {
+    spring: {
+      background: '#bfc7ab',
+      bamboo_leaf: '#7fa05a',
+      pine: ['#2f5138', '#4f7040', '#72914f', '#93a65f'],
+      ginkgo: ['#7d8a3e', '#a4a64c', '#bfb25a', '#d8c26c'],
+      metasequoia: ['#51613b', '#788a52', '#93a05a', '#b0b367'],
+      understory: ['#3d5a3a', '#5f7d4d', '#7f9858', '#94a864',
+                   '#77883f', '#a59a45', '#c1ad52', '#d8bf63',
+                   '#7b553a', '#a06a48', '#ba7d4d', '#c9945c'],
+    },
+    summer: {
+      background: '#aeb49a',
+      bamboo_leaf: '#5f8450',
+      pine: ['#24402f', '#3f6036', '#5c7f43', '#789650'],
+      ginkgo: ['#6e8439', '#8fa045', '#a8b150', '#c2bd60'],
+      metasequoia: ['#465131', '#6a7d47', '#85924c', '#a0a45a'],
+      understory: ['#2e4a30', '#4d6b42', '#6b8a4a', '#7f9a54',
+                   '#5f7138', '#8a9340', '#a5a14a', '#b9ad56',
+                   '#6a4a32', '#8b5c37', '#a56a3f', '#b9824b'],
+    },
+    autumn: {
+      background: '#c8b28d',
+      bamboo_leaf: '#86a05c',
+      pine: ['#2c4a36', '#48653d', '#648247', '#7d9253'],
+      ginkgo: ['#b08b3a', '#cfae3f', '#e6c457', '#f2d878'],
+      metasequoia: ['#7d6332', '#a87e37', '#c5953f', '#d8a84c'],
+      understory: ['#4f5a36', '#7a7740', '#9a8c46', '#ad9b4e',
+                   '#8a5f2f', '#c07c30', '#dd8a38', '#e8a052',
+                   '#8a4f35', '#b86536', '#cc7238', '#d78a50'],
+    },
+    winter: {
+      background: '#cfcbbd',
+      bamboo_leaf: '#6d8755',
+      pine: ['#1f3b2b', '#3a5431', '#506b3b', '#667f45'],
+      ginkgo: ['#7d6f4a', '#968457', '#a99a68', '#b8ac7c'],
+      metasequoia: ['#645e45', '#777455', '#868765', '#979b74'],
+      understory: ['#4a4d3c', '#6a6a4e', '#7f7f5e', '#8e8e6c',
+                   '#6f664a', '#94835a', '#a89567', '#b7a574',
+                   '#6d4f42', '#84604e', '#96705a', '#a58066'],
+    },
+  };
+  // 葉子材質名 → 調色盤分組。松竹冬季仍留青，銀杏/水杉/林下闊葉冬季枯褐。
+  const LEAF_GROUPS = {
+    M_bamboo_leaf: 'bamboo_leaf',
+    M_pine: 'pine',
+    M_ginkgo: 'ginkgo',
+    M_metasequoia: 'metasequoia',
+    M_understory: 'understory',
+  };
+  const seasonParam = new URLSearchParams(location.search).get('season');
+  const SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter'];
+  function monthSeason(month /* 0-11 */) {
+    return month >= 2 && month <= 4 ? 'spring'
+      : month >= 5 && month <= 7 ? 'summer'
+      : month >= 8 && month <= 10 ? 'autumn' : 'winter';
+  }
+  let currentSeason = SEASON_KEYS.includes(seasonParam)
+    ? seasonParam
+    : monthSeason(new Date().getMonth());
+  // 收集葉子材質與其原始色（同一材質可能被多個 mesh 共用）
+  const originalLeafColors = new Map();   // material.uuid -> original hex
+  const leafMaterials = new Map();        // material.uuid -> { material, group, index }
+  temple.traverse(obj => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m || !m.name || originalLeafColors.has(m.uuid)) continue;
+      let group = null, index = -1;
+      for (const prefix of Object.keys(LEAF_GROUPS)) {
+        if (m.name === prefix) { group = LEAF_GROUPS[prefix]; index = 0; break; }
+        const mIdx = m.name.match(new RegExp('^' + prefix + '_(\\d+)$'));
+        if (mIdx) { group = LEAF_GROUPS[prefix]; index = Number(mIdx[1]); break; }
+      }
+      if (!group) continue;
+      originalLeafColors.set(m.uuid, m.color.getHex());
+      leafMaterials.set(m.uuid, { material: m, group, index });
+    }
+  });
+  function applySeason(season) {
+    const palette = SEASON_PALETTES[season];
+    scene.background.set(palette.background);
+    for (const { material, group, index } of leafMaterials.values()) {
+      const target = palette[group][index] ?? palette[group][0];
+      material.color.set(target);
+      material.needsUpdate = true;
+    }
+    // 地面 M_ground 由頂點色(terrain_ink)驅動，顏色經 ShaderNodeVertexColor 進 Base Color，
+    // 直接改 material.color 不生效，故地面不隨季節改色（草地四季差異小，葉子變色已足顯季節）。
+  }
+  applySeason(currentSeason);
+
   const local = new THREE.Vector3();
   temple.traverse(obj => {
     if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post))/.test(obj.name)) return;
