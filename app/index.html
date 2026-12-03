@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <link rel="icon" href="../maps/plaque.png">
 <title>棲心聖境｜老和尚 3D 樣段</title>
+<script>
+  const entryOptions = new URLSearchParams(location.search);
+  if (!['sample', 'gait-review', 'debug'].some(key => entryOptions.get(key) === '1')) {
+    location.replace('./landscape.html' + location.search + location.hash);
+  }
+</script>
 <style>
   :root {
     --ink: #3a3228;

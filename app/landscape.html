@@ -13,7 +13,8 @@
   header { top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   nav { bottom: calc(14px + env(safe-area-inset-bottom)); left: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   button, select, a, strong, #status { border: 1px solid #c6a871; padding: 9px 13px; border-radius: 6px; background: #302b22eb; color: inherit; }
-  button, select { font: inherit; cursor: pointer; min-height: 44px; }
+  button, select, input { font: inherit; min-height: 44px; }
+  button, select { cursor: pointer; }
   button:disabled { opacity: .6; cursor: default; }
   [hidden] { display: none !important; }
   #ritual-controls { display: contents; }
@@ -25,6 +26,17 @@
   a { text-decoration: none; }
   #status { top: 64px; left: 14px; max-width: calc(100% - 28px); }
   #sit-timer { border: 0; background: transparent; font-variant-numeric: tabular-nums; font-weight: 700; }
+  #visit { width: min(28rem, calc(100% - 24px)); max-height: 62dvh; margin: auto auto calc(14px + env(safe-area-inset-bottom)); color: #f7ead2; background: #302b22; border: 1px solid #c6a871; border-radius: 8px; }
+  #visit::backdrop { background: #18201738; }
+  #visit h2 { margin: 0; font-size: 1.15em; }
+  #visit header { position: static; }
+  #visit form, #visit label { display: grid; gap: 6px; }
+  #visit form { margin-top: 12px; }
+  #visit input { min-width: 0; width: 100%; border: 1px solid #c6a871; border-radius: 6px; padding: 8px; background: #fbf1de; color: #302b22; }
+  #visit-feedback:empty { display: none; }
+  #lamp-records { padding-inline-start: 1.25rem; }
+  #lamp-records li { margin-block: 6px; overflow-wrap: anywhere; }
+  #lamp-records button { margin-inline-start: 8px; }
 </style>
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/","three/utils/":"./lib/utils/"}}
@@ -32,7 +44,7 @@
 </head>
 <body>
 <canvas aria-label="棲心聖境三維全寺，可拖曳旋轉"></canvas>
-<header><strong>棲心聖境</strong><a href="./index.html">返回行持樣段</a></header>
+<header><strong>棲心聖境</strong><a href="./index.html?sample=1">老和尚樣段</a></header>
 <p id="status" role="status">載入全寺 3D 場景…</p>
 <nav aria-label="遊覽控制">
   <button id="overview" disabled>全寺鳥瞰</button>
@@ -45,6 +57,14 @@
   <button id="walk" disabled>從石橋步行</button>
   <button id="incense" disabled aria-pressed="false">殿前點香</button>
   <button id="speed" disabled aria-pressed="false">慢放 ½</button>
+  <select id="destination" disabled aria-label="今天想去哪兒？">
+    <option value="">想去哪兒？</option>
+    <option value="pond">放生池</option>
+    <option value="bell">鐘樓</option>
+    <option value="meditation">禪堂</option>
+    <option value="library">藏經閣</option>
+    <option value="memorial">追思堂</option>
+  </select>
   <select id="encounter" disabled aria-label="十二相遇點（落 3D 地面調試）">
     <option value="">十二相遇點…</option>
     <option value="1">1 · 山門</option>
@@ -68,8 +88,9 @@
     <select id="mat" aria-label="選拜墊" hidden>
       <option value="0">左一拜墊</option>
       <option value="1">左二拜墊</option>
-      <option value="2">右二拜墊</option>
-      <option value="3">右一拜墊</option>
+      <option value="2">中央拜墊</option>
+      <option value="3">右二拜墊</option>
+      <option value="4">右一拜墊</option>
     </select>
     <button id="kneel-confirm" hidden>跪上拜墊</button>
     <select id="sit-minutes" aria-label="打坐時間" hidden>
@@ -80,9 +101,45 @@
     </select>
     <button id="sit-start" hidden>開始打坐</button>
     <button id="sit-cancel" hidden>結束打坐</button>
+    <button id="sit-save" hidden>重試儲存</button>
     <span id="sit-timer" hidden aria-live="off" role="timer"></span>
   </div>
 </nav>
+<dialog id="visit" aria-labelledby="visit-title">
+  <header><h2 id="visit-title"></h2><button type="button" id="visit-close">關閉</button></header>
+  <section data-visit="pond" hidden>
+    <form id="wish-form">
+      <label>心願（可留空）<input name="wish" maxlength="120" autocomplete="off"></label>
+      <button>確認許願</button>
+    </form>
+  </section>
+  <section data-visit="bell" hidden>
+    <p><button id="strike-bell">撞鐘</button> <button id="bell-sound" aria-pressed="true">鐘聲：開</button></p>
+  </section>
+  <section data-visit="meditation" hidden>
+    <p>百年菩提樹和小菩提樹在禪堂旁。</p>
+    <button id="meditate">到樹下盤坐</button>
+  </section>
+  <section data-visit="library" hidden>
+    <details><summary>《般若波羅蜜多心經》節錄</summary>
+      <p>唐・玄奘譯</p><p>色不異空，空不異色。色即是空，空即是色。受想行識，亦復如是。</p>
+      <button data-reading="0">讀畢</button>
+    </details>
+    <details><summary>《金剛般若波羅蜜經》節錄</summary>
+      <p>姚秦・鳩摩羅什譯</p><p>一切有為法，如夢幻泡影，如露亦如電，應作如是觀。</p>
+      <button data-reading="1">讀畢</button>
+    </details>
+  </section>
+  <section data-visit="memorial" hidden>
+    <form id="lamp-form">
+      <div id="lamp-names"></div>
+      <button type="button" id="add-lamp-name">再加一位</button>
+      <button>確認留燈</button>
+    </form>
+    <ul id="lamp-records" aria-label="已留的燈"></ul>
+  </section>
+  <p id="visit-feedback" role="status"></p>
+</dialog>
 <script type="module" src="./landscape.js"></script>
 </body>
 </html>

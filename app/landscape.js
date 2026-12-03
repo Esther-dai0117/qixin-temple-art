@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { ElderGait } from './elder-gait.js';
 import { createLayRitual } from './lay-ritual.js';
+import { playTempleBell, setupTempleVisits } from './temple-visits.js';
 
 const canvas = document.querySelector('canvas');
 const status = document.getElementById('status');
@@ -20,7 +21,9 @@ const ritualAngle = document.getElementById('ritual-angle');
 const sitMinutes = document.getElementById('sit-minutes');
 const sitStart = document.getElementById('sit-start');
 const sitCancel = document.getElementById('sit-cancel');
+const sitSave = document.getElementById('sit-save');
 const sitTimer = document.getElementById('sit-timer');
+const destination = document.getElementById('destination');
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -49,7 +52,15 @@ async function start() {
   sun.position.set(-30, 40, 30);
 
   const loader = new GLTFLoader();
-  const { scene: temple } = await loader.loadAsync('../out_temple/temple.glb');
+  function loadModel(url) {
+    const embedded = document.getElementById(url);
+    if (!embedded) return loader.loadAsync(url);
+    const bytes = typeof Uint8Array.fromBase64 === 'function'
+      ? Uint8Array.fromBase64(embedded.textContent)
+      : Uint8Array.from(atob(embedded.textContent), char => char.charCodeAt(0));
+    return loader.parseAsync(bytes.buffer, '');
+  }
+  const { scene: temple } = await loadModel('../out_temple/temple.glb');
   scene.add(temple);
   temple.updateMatrixWorld(true);
   for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
@@ -111,6 +122,7 @@ async function start() {
     M_pine: 'pine',
     M_ginkgo: 'ginkgo',
     M_metasequoia: 'metasequoia',
+    M_bodhi: 'ginkgo',
     M_understory: 'understory',
   };
   // 小菩提樹葉片四季色（#22）：取自 offline 版 .heart-leaf 的四季 fill，保持視覺一致
@@ -211,6 +223,8 @@ async function start() {
   const terrain = temple.getObjectByName('terrain');
   const censer = temple.getObjectByName('main_hall_censer');
   const ash = temple.getObjectByName('censer_ash');
+  const ancientBodhi = temple.getObjectByName('ancient_bodhi');
+  const memorialTable = temple.getObjectByName('memorial_table');
   const terraces = [];
   temple.traverse(obj => {
     if (obj.isMesh && obj.name.startsWith('temple_terrace_') && !obj.name.includes('_flags')) {
@@ -221,6 +235,11 @@ async function start() {
     ...terraces, ...segment('main_hall_court'), mainBase];
   if (!terrain || casting.some(obj => !obj) || [bridge,outer,inner,pond,hall].some(list => !list.length)) {
     throw new Error('全寺模型缺少石徑、橋面或臺階');
+  }
+  casting.push(...['rear_terrace_steps', 'meditation_hall_steps', 'memorial_hall_steps'].flatMap(segment));
+  for (const name of ['meditation_hall_base', 'memorial_hall_base']) {
+    const base = temple.getObjectByName(name);
+    if (base) casting.push(base);
   }
   const floors = casting.map(obj => {
     obj.receiveShadow = true;
@@ -252,7 +271,7 @@ async function start() {
   // kind 對齊 offline 版：incense(上香)/join(合十)/bow(跪拜)/meditation(靜坐)/
   // wish(許願)/bell(撞鐘)/reading(讀經)/lamp(留燈)。
   // ============================================================
-  let recordState = null;   // 記憶體快取，null 表示尚未讀取（讀取失敗則永為 null）
+  let recordState = null;
   function readRecord() {
     if (recordState) return recordState;
     try {
@@ -269,48 +288,46 @@ async function start() {
   }
   // 寫入一筆行持，成功返回 true；同時寫回 storage 並觸發小菩提樹重建。
   function appendAction(kind, detail = {}) {
-    if (!recordState) readRecord();
+    const current = readRecord();
     const time = Date.now();
     const id = (globalThis.crypto?.randomUUID?.() || time + '-' + Math.random().toString(36).slice(2));
-    const next = {
-      ...recordState,
-      actions: [...recordState.actions, { id, kind, time, ...detail }],
-    };
-    try {
-      localStorage.setItem(BODHI_STORE, JSON.stringify(next));
-      recordState = next;
-      rebuildBodhi(recordState.actions.length);
-      return true;
-    } catch {
-      return false;
-    }
+    return saveRecord({ ...current, actions: [...current.actions, { id, kind, time, ...detail }] });
   }
-  // 許願 / 留燈共用：留燈時同時追加 lamps 陣列（offline 版追思規則）。
-  function appendLamp(note = '') {
-    if (!recordState) readRecord();
+  // 一次提交所有燈及對應行持。局部寫入會讓重試時重複留燈。
+  function appendLamps(notes) {
+    const current = readRecord();
     const time = Date.now();
-    const id = (globalThis.crypto?.randomUUID?.() || time + '-' + Math.random().toString(36).slice(2));
-    const next = {
-      ...recordState,
-      actions: [...recordState.actions, { id, kind: 'lamp', time }],
-      lamps: [...recordState.lamps, { id, time, note }],
-    };
+    const lamps = notes.map((note, index) => ({
+      id: globalThis.crypto?.randomUUID?.() || `${time}-${Math.random().toString(36).slice(2)}-${index}`,
+      time, note,
+    }));
+    return saveRecord({
+      ...current,
+      actions: [...current.actions, ...lamps.map(({ id, time }) => ({ id, time, kind: 'lamp' }))],
+      lamps: [...current.lamps, ...lamps],
+    });
+  }
+
+  function saveRecord(next) {
     try {
       localStorage.setItem(BODHI_STORE, JSON.stringify(next));
-      recordState = next;
-      rebuildBodhi(recordState.actions.length);
-      return true;
     } catch {
       return false;
     }
+    const previous = recordState;
+    recordState = next;
+    if (previous.actions.length !== next.actions.length) rebuildBodhi(next.actions.length);
+    if (previous.lamps !== next.lamps) showMemorialLamps(next.lamps.length);
+    return true;
   }
   const bodhiGroup = new THREE.Group();
   bodhiGroup.name = '小菩提樹';
   scene.add(bodhiGroup);
-  // 暫置於東側古銀杏（ancient_ginkgo_2_2，世界座標 9, 6.1）旁，作為「百年老樹旁的小菩提樹」。
-  // 禪堂與真正的百年菩提樹待 #14 補件後再定位；此處古銀杏暫代老樹，小樹依其東北側落位。
-  const bodhiX = 11.5, bodhiZ = 6.0;
+  const oldTree = ancientBodhi ? worldCenter(ancientBodhi) : new THREE.Vector3(9, 0, 6.1);
+  const bodhiX = oldTree.x + 2.5, bodhiZ = oldTree.z - .1;
   bodhiGroup.position.set(bodhiX, heightAt(bodhiX, bodhiZ), bodhiZ);
+  const meditationStage = oldTree.clone().add(new THREE.Vector3(-.5,0,1.55));
+  meditationStage.y = heightAt(meditationStage.x,meditationStage.z);
 
   const bodhiTrunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: .85 });
   const bodhiLeafMaterial = new THREE.MeshStandardMaterial({ color: BODHI_LEAF_COLORS[currentSeason], roughness: .75 });
@@ -378,11 +395,34 @@ async function start() {
     }
   }
 
+  const memorialLamps = [];
+  if (memorialTable) {
+    const wax = new THREE.MeshStandardMaterial({ color: 0xc69056, roughness: .8 });
+    const flame = new THREE.MeshBasicMaterial({ color: 0xffbc58 });
+    const vesselShape = new THREE.CylinderGeometry(.11,.075,.075,18);
+    const flameShape = new THREE.SphereGeometry(.031,10,8);
+    for (let index = 0; index < 6; index++) {
+      const lamp = new THREE.Group();
+      lamp.add(new THREE.Mesh(vesselShape,wax));
+      const wick = new THREE.Mesh(flameShape,flame);
+      wick.position.y = .095;
+      wick.scale.y = 1.7;
+      lamp.add(wick);
+      lamp.position.set((index-2.5)*.45,.095,0);
+      memorialTable.add(lamp);
+      memorialLamps.push(lamp);
+    }
+  }
+  function showMemorialLamps(count) {
+    memorialLamps.forEach((lamp,index) => { lamp.visible = index < count; });
+  }
   rebuildBodhi(readBodhiCount());
+  showMemorialLamps(readRecord().lamps.length);
   window.addEventListener('storage', event => {
-    if (event.key === BODHI_STORE) {
+    if (event.key === BODHI_STORE || event.key === null) {
       recordState = null;   // 讓下次 readRecord() 重新讀取 storage，避免記憶體快取過期
       rebuildBodhi(readBodhiCount());
+      showMemorialLamps(readRecord().lamps.length);
     }
   });
 
@@ -464,17 +504,19 @@ async function start() {
   // 盤坐計時（#23）：坐下不立即記帳，計時走完才記一筆（對齊 offline 版 meditation 邏輯）。
   let meditation = null;   // { minutes, until } | null
   let meditationRequest = 0;   // 使計時與離開行持視圖/切姿勢後失效
+  let meditationToSave = null;
 
   function leaveRitual() {
     ritualRequest++;
     ritualPose = undefined;
     ritualDone.clear();
     meditation = null;
+    meditationToSave = null;
     meditationRequest++;
-    sitTimer.hidden = sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = true;
+    sitTimer.hidden = sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = sitSave.hidden = true;
     localRitual.stage.visible = false;
     temple.visible = true;
-    scene.background.set('#bbbfa9');
+    scene.background.set(SEASON_PALETTES[currentSeason].background);
     document.body.classList.remove('ritual-view');
     mat.hidden = kneelConfirm.hidden = ritualAngle.hidden = true;
     ritualButtons.forEach(button => { button.disabled = false; });
@@ -686,7 +728,7 @@ async function start() {
 
   async function changeWalker(role, preview) {
     const { url, height } = roles[role];
-    const { scene: model } = await loader.loadAsync(url);
+    const { scene: model } = await loadModel(url);
     const bounds = new THREE.Box3().setFromObject(model);
     model.scale.setScalar(height / (bounds.max.y-bounds.min.y));
     model.position.y = -bounds.min.y * model.scale.y;
@@ -720,8 +762,8 @@ async function start() {
   function aimRitual() {
     const side = ritualAngle.getAttribute('aria-pressed') === 'true';
     if (ritualPose === 'sit') {
-      controls.target.set(-.10,.58,-.22);
-      camera.position.set(1.24,1.62,-3.62);
+      controls.target.copy(localRitual.stage.position).add(new THREE.Vector3(.47,.75,.1));
+      camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.1,1.9,-4.1));
     } else if (side) {
       const position = localRitual.figure.position;
       controls.target.set(position.x,.80,position.z+.05);
@@ -735,13 +777,14 @@ async function start() {
 
   async function showRitual(pose, waiting = false, keepCamera = false) {
     if (currentRole === 'elder' || !gait || gait.busy) return;
+    if (pose === 'sit' && ritualPose === 'sit' && (meditation || meditationToSave)) return;
     const request = ++ritualRequest;
     const suffix = waiting ? '' : '-' + pose;
     const url = '../characters/laypeople/3d/' + currentRole + suffix + '.glb';
     ritualButtons.forEach(button => { button.disabled = true; });
     try {
       if (!ritualModels.has(url)) {
-        ritualModels.set(url, loader.loadAsync(url).then(gltf => gltf.scene).catch(error => {
+        ritualModels.set(url, loadModel(url).then(gltf => gltf.scene).catch(error => {
           ritualModels.delete(url);
           throw error;
         }));
@@ -755,25 +798,22 @@ async function start() {
       ritualPose = pose;
       view = 'ritual';
       document.body.classList.add('ritual-view');
-      temple.visible = false;
-      scene.background.set(pose === 'sit' ? '#a6af8b' : '#ab8b67');
+      const isSit = pose === 'sit' && !waiting;
+      temple.visible = isSit;
+      if (!isSit) scene.background.set('#ab8b67');
+      else scene.background.set(SEASON_PALETTES[currentSeason].background);
       localRitual.stage.visible = true;
+      localRitual.stage.position.set(0,0,0);
+      if (isSit) localRitual.stage.position.copy(meditationStage);
       localRitual.place(pose, model, Number(mat.value), waiting);
       mat.hidden = pose !== 'kneel';
       kneelConfirm.hidden = !waiting;
       ritualAngle.hidden = pose === 'sit';
       // 盤坐(#23)：進入坐姿只顯示計時控件，計時走完才記一筆（對齊 offline 版）。
-      const isSit = pose === 'sit' && !waiting;
-      sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = sitTimer.hidden = !isSit;
-      if (isSit) {
-        meditation = null;
-        meditationRequest++;
-        sitTimer.textContent = '';
-      } else {
-        // 切離盤坐姿勢時作廢進行中的計時（不記帳）。
-        meditation = null;
-        meditationRequest++;
-      }
+      sitMinutes.hidden = sitStart.hidden = !isSit;
+      sitCancel.hidden = sitTimer.hidden = sitSave.hidden = true;
+      meditation = meditationToSave = null;
+      meditationRequest++;
       // 完成型姿勢寫入行持記錄（#23），防同一姿勢連點重複計入：
       // 合十=join、跪拜(跪上拜墊)=bow(帶拜墊)。盤坐由計時結束時另行記帳。
       if (!waiting && pose !== 'sit' && !ritualDone.has(pose)) {
@@ -827,7 +867,7 @@ async function start() {
   };
   // 盤坐計時（#23）：開始打坐 → 倒數 → 歸零才記一筆；可中途結束（不記帳）。
   sitStart.onclick = () => {
-    if (meditation || ritualPose !== 'sit') return;
+    if (meditation || meditationToSave || ritualPose !== 'sit') return;
     const minutes = Number(sitMinutes.value) || 3;
     const request = ++meditationRequest;
     meditation = { minutes, until: Date.now() + minutes * 60000, request };
@@ -850,20 +890,26 @@ async function start() {
     sitTimer.textContent = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
     if (remaining > 0) return;
     // 計時走完：成功保存後才標記完成；失敗提示並允許重試（#22/#23）。
-    const { minutes } = meditation;
+    meditationToSave = { minutes: meditation.minutes };
     meditation = null;
-    sitTimer.hidden = true;
-    sitMinutes.hidden = sitStart.hidden = false;
-    sitCancel.hidden = true;
-    if (appendAction('meditation', { minutes })) {
-      ritualDone.add('sit');
+    sitTimer.hidden = sitCancel.hidden = true;
+    saveMeditation();
+  }
+  function saveMeditation() {
+    if (!meditationToSave) return;
+    if (appendAction('meditation', meditationToSave)) {
+      meditationToSave = null;
+      sitSave.hidden = true;
+      sitMinutes.hidden = sitStart.hidden = false;
       status.hidden = false;
       status.textContent = '靜坐圓滿，小菩提樹添了一片葉。';
     } else {
       status.hidden = false;
-      status.textContent = '紀錄未能儲存，請重新開始打坐或再試一次。';
+      sitSave.hidden = false;
+      status.textContent = '紀錄未能儲存，可重試並保留已完成的打坐。';
     }
   }
+  sitSave.onclick = saveMeditation;
   const matRay = new THREE.Raycaster();
   const matPointer = new THREE.Vector2();
   const matDown = new THREE.Vector2();
@@ -880,9 +926,85 @@ async function start() {
     mat.onchange();
   });
 
+  const striker = temple.getObjectByName('bell_striker');
+  const openVisit = setupTempleVisits({
+    readRecord, appendAction, appendLamps,
+    removeLamp(id) {
+      const current = readRecord();
+      return saveRecord({ ...current, lamps: current.lamps.filter(lamp => lamp.id !== id) });
+    },
+    setSound(sound) { return saveRecord({ ...readRecord(), sound }); },
+    async strike(soundEnabled) {
+      if (soundEnabled) playTempleBell();
+      if (!striker) return;
+      const start = striker.position.z;
+      const began = performance.now();
+      await new Promise(resolve => {
+        function frame(now) {
+          const progress = Math.min((now - began) / 420, 1);
+          striker.position.z = start - .21 * Math.sin(Math.PI * progress);
+          if (progress < 1) requestAnimationFrame(frame);
+          else resolve();
+        }
+        requestAnimationFrame(frame);
+      });
+    },
+    async meditate() {
+      if (currentRole === 'elder') {
+        try {
+          await changeWalker('man', false);
+          walker.value = 'man';
+        } catch (error) {
+          status.hidden = false;
+          status.textContent = '居士載入失敗，請再試一次。';
+          console.error(error);
+          return;
+        }
+      }
+      await showRitual('sit');
+    },
+  });
+  const destinations = {
+    pond: { name: '放生池', model: 'pond_water', camera: [7,4,7] },
+    bell: { name: '鐘樓', model: 'temple_bell', camera: [2,.95,5] },
+    meditation: { name: '禪堂', model: 'meditation_hall_base', camera: [8,4,8] },
+    library: { name: '藏經閣', model: 'library_base', camera: [4,3.5,8] },
+    memorial: { name: '追思堂', model: 'memorial_table', camera: [1.8,1.45,6] },
+  };
+  destination.onchange = () => {
+    const key = destination.value;
+    destination.value = '';
+    const place = destinations[key];
+    if (!place) return;
+    leaveRitual();
+    following = root.visible = false;
+    gait.resetStance();
+    phase = 'ready';
+    walk.disabled = walker.disabled = false;
+    walk.textContent = '從石橋步行';
+    status.hidden = true;
+    view = 'destination';
+    const landmark = temple.getObjectByName(place.model);
+    if (landmark) {
+      controls.target.copy(worldCenter(landmark));
+      if (key === 'meditation') controls.target.lerp(oldTree, .5).y += .85;
+      if (key === 'library') controls.target.y += 1.5;
+      camera.position.copy(controls.target).add(new THREE.Vector3(...place.camera));
+      controls.enabled = true;
+      aimLocalLight(controls.target);
+      sun.castShadow = true;
+      sun.shadow.autoUpdate = true;
+      controls.update();
+    }
+    openVisit(key, place.name);
+  };
+
   try {
-    await changeWalker('elder', false);
-    walk.disabled = speed.disabled = walker.disabled = false;
+    const avatar = readRecord().avatar;
+    const initialRole = avatar === 'man' || avatar === 'woman' ? avatar : 'elder';
+    await changeWalker(initialRole, false);
+    walker.value = initialRole;
+    walk.disabled = speed.disabled = walker.disabled = destination.disabled = false;
     encounter.disabled = false;
     encounter.onchange = () => {
       if (!encounter.value) return;
@@ -902,7 +1024,9 @@ async function start() {
       walk.disabled = speed.disabled = walker.disabled = true;
       try {
         await changeWalker(walker.value, true);
-        status.hidden = true;
+        const saved = saveRecord({ ...readRecord(), avatar: currentRole === 'elder' ? 'none' : currentRole });
+        status.hidden = saved;
+        if (!saved) status.textContent = '形象未能儲存，請再試一次。';
       } catch (error) {
         walker.value = currentRole;
         status.hidden = false;

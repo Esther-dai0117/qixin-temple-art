@@ -4,16 +4,15 @@ export function createLayRitual() {
   const stage = new THREE.Group();
   stage.name = '居士行持樣段';
   const hall = new THREE.Group();
-  const garden = new THREE.Group();
+  const meditationCushion = new THREE.Group();
   const figure = new THREE.Group();
-  stage.add(hall, garden, figure);
+  stage.add(hall, meditationCushion, figure);
 
   const material = color => new THREE.MeshStandardMaterial({ color, roughness: .86 });
   const stone = material(0x9a8d7c), floor = material(0xb9aa91);
   const lacquer = material(0x71392d), timber = material(0x4c3329);
   const plaster = material(0xbe935d), gold = material(0xb88a41);
   const cushion = material(0xb3935e), selected = material(0xd3af6b);
-  const green = material(0x546d47), bark = material(0x584435);
 
   function mesh(parent, geometry, mat, x, y, z) {
     const part = new THREE.Mesh(geometry, mat);
@@ -61,27 +60,15 @@ export function createLayRitual() {
   }
   oval(hall,[.043,.069,.037],[0,2.37,statueZ-.192],gold);
   mesh(hall,new THREE.TorusGeometry(.77,.036,10,48),gold,0,2.22,statueZ+.35);
-  for (const x of [-.99,-.33,.33,.99]) {
+  for (const x of [-1.32,-.66,0,.66,1.32]) {
     mats.push(box(hall,[.56,.095,.55],[x,.048,-.5],cushion));
   }
 
-  box(garden,[14,.15,14],[0,-.075,0],green);
-  mesh(garden,new THREE.CylinderGeometry(1.6,1.67,.09,48),stone,0,-.044,-.3);
-  mesh(garden,new THREE.CylinderGeometry(.41,.70,4.3,15),bark,-.85,2.12,1.32).rotation.z = -.14;
-  for (let i=0; i<7; i++) {
-    const angle = i * Math.PI * 2 / 7;
-    const branch = mesh(garden,new THREE.CylinderGeometry(.12,.20,2.5,9),bark,
-      -.85+Math.cos(angle)*.77,3.05+i*.055,1.32+Math.sin(angle)*.77);
-    branch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),
-      new THREE.Vector3(Math.cos(angle), .63, Math.sin(angle)).normalize());
-    const leaves = material(i % 2 ? 0x5f7947 : 0x7d893e);
-    oval(garden,[1.4,.83,1.37],[-.85+Math.cos(angle)*1.65,4.01+i*.08,1.32+Math.sin(angle)*1.65],leaves);
-  }
-  mesh(garden,new THREE.CylinderGeometry(.42,.45,.108,40),cushion,0,.054,-.36);
+  mesh(meditationCushion,new THREE.CylinderGeometry(.42,.45,.108,40),cushion,0,.054,-.36);
 
   function place(pose, model, pad, waiting) {
     hall.visible = pose !== 'sit';
-    garden.visible = !hall.visible;
+    meditationCushion.visible = !hall.visible;
     mats.forEach((mat,index) => { mat.material = pose === 'kneel' && pad === index ? selected : cushion; });
     figure.clear();
     figure.add(model);

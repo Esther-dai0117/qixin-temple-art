@@ -4,8 +4,8 @@
 
 ## 目錄說明
 
-- `index.html` — 老和尚與行持樣段入口
-- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速，並可切換男居士、女居士或老和尚。點殿前香爐或「殿前點香」，空爐一次插上三炷香
+- `index.html` — 預設進入全寺 3D。老和尚樣段使用 `?sample=1`，原有步態驗收使用 `?gait-review=1`
+- `landscape.html` — 全寺 3D、六處行持與石徑。可從石橋步行至大雄寶殿前，並從「想去哪兒？」前往放生池、鐘樓、禪堂、藏經閣與追思堂
 - `lib/` — 本地化的 Three.js 及擴展庫（離線可用）
 - `../characters/elder/3d/elder.glb` — 老和尚 3D 模型
 - `../characters/laypeople/3d/man.glb`、`woman.glb` — 男、女居士的 3D 步行模型，可用 `blender --background --python tools/build-laypeople.py` 重建
@@ -24,8 +24,10 @@
 python3 -m http.server 8777 --bind 127.0.0.1
 ```
 
-從倉庫根目錄啟動後，打開 `http://127.0.0.1:8777/app/`，選「全寺 3D 遊覽」。
+從倉庫根目錄啟動後，打開 `http://127.0.0.1:8777/app/`。
 全寺樣段的 Three.js、角色和場景模型均取自本機檔案，由本機伺服器提供。
+
+更新場景或程式後，從同一個 checkout 執行 `python3 tools/build-offline-landscape.py`，重新產生 `offline/landscape.html` 單檔。
 
 ## 技術棧
 

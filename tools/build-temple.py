@@ -350,7 +350,7 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None)
 # 3. 殿宇（台基 + 牆體 + 朱柱 + 歇山頂 + 斗拱）
 # ============================================================
 def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
-               double_roof=False, n_cols=3, passage=False):
+               double_roof=False, n_cols=3, passage=False, open_front=False):
     """
     一座歇山殿宇。loc = 台基底面中心（z=地面標高，世界坐標）。
     所有零件 parent 到定位空物體 g，loc 決定建築世界位置。
@@ -385,6 +385,12 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                 (side*(opening/2+.025),d/2+.046,z+.945),material=M_STONE,
                 col_name=col_name,parent=g)
         mount_plaque(g, d/2 + .12, z + h_wall - .27, col_name)
+    elif open_front:
+        box(name + '_back',(w,.17,h_wall),(0,d/2,z+h_wall/2),
+            material=M_WALL,col_name=col_name,parent=g)
+        for side in (-1,1):
+            box(f'{name}_side_{side}',(.17,d,h_wall),(side*w/2,0,z+h_wall/2),
+                material=M_WALL,col_name=col_name,parent=g)
     else:
         box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
             material=M_WALL, col_name=col_name, parent=g)
@@ -406,7 +412,7 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
 
     # 正面朱柱（沿 X 向排列，貼前牆，加粗外移更醒目）
     for i in range(n_cols):
-        x = -w / 2 + w * (i + 0.5) / n_cols
+        x = -w / 2 + w * (i / (n_cols - 1) if open_front else (i + 0.5) / n_cols)
         if passage and abs(x) < 1.24:
             continue
         cyl(name + f'_col{i}', 0.18, h_wall, (x,face*(d/2+.10),z+h_wall/2),
@@ -838,7 +844,7 @@ class LandscapeMesh:
 def ancient_tree(name, species, x, y, h, materials, rng):
     tree = LandscapeMesh()
     # Trunks thicken into visible roots. The pine leans into its broad lateral crown.
-    spread = {'pine': .62, 'ginkgo': .46, 'metasequoia': .34}[species]
+    spread = {'pine': .62, 'ginkgo': .46, 'metasequoia': .34, 'bodhi': .55}[species]
     bent = .12 if species == 'pine' else .035
     trunk = [(0, 0, -.3), (.026*h, -.035*h, .23*h),
              (bent*h, -.025*h, .58*h), (.055*h, 0, .94*h)]
@@ -869,7 +875,7 @@ def ancient_tree(name, species, x, y, h, materials, rng):
                 ly = tip[1]+rng.uniform(-.11,.11)*h
                 lz = tip[2]+rng.uniform(-.055,.08)*h
                 clump = h*rng.uniform(.11,.18)
-                depth = {'pine': .49, 'ginkgo': .92, 'metasequoia': 1.24}[species]
+                depth = {'pine': .49, 'ginkgo': .92, 'metasequoia': 1.24, 'bodhi': .79}[species]
                 tree.foliage((lx,ly,lz), (clump,clump*.87,clump*depth),
                              rng.choices((1,2,3,4),(2,5,5,2))[0], rng)
     for _ in range(5):
@@ -887,13 +893,14 @@ def planting_clear(x, y, clearance):
     return not (abs(x-29)<clearance+1.2 and -40.2-clearance<y<-32.2+clearance)
 
 
-def build_landscape():
+def build_landscape(bodhi_position):
     rng = random.Random(5791)
     bark = mat('M_tree_bark', '#59452f', rough=.96)
     palette = {
         'pine': ('#283e30','#465e35','#667843','#879255'),
         'ginkgo': ('#766333','#ac8436','#d0a647','#e8bf60'),
         'metasequoia': ('#464931','#697148','#88944d','#aaa45c'),
+        'bodhi': ('#354e31','#52713b','#74924d','#92a860'),
         'understory': ('#334431','#536442','#71844c','#88945b',
                         '#696039','#977335','#b58a3e','#d1a653',
                         '#694731','#905035','#ad6539','#bd824d'),
@@ -907,6 +914,9 @@ def build_landscape():
             ancient_tree(f'ancient_{species}_{pair}_{side}',species,x,y,
                          height*(1 if side == 1 else .96),colors[species],rng)
             roots.append((x,y))
+
+    ancient_tree('ancient_bodhi', 'bodhi', *bodhi_position, 4.6, colors['bodhi'], random.Random(1907))
+    roots.append(bodhi_position)
 
     # Group lighter vegetation by zones. Each zone can be culled as one mesh.
     for zone, (x0,x1,y0,y1) in enumerate((
@@ -1218,7 +1228,14 @@ def build_scene():
     build_pond((0,-18,pond_level),r=4.0)
 
     # ---- 鐘樓 / 鼓樓（分列放生池兩側，錯位 + 微旋）----
-    settle(build_pavilion, 'bell_tower', -9.0, -18.0, -1.0, 0.5, -6, size=2.2, height=2.6, col_name='建築')
+    bell_tower = settle(build_pavilion, 'bell_tower', -9.0, -18.0, -1.0, 0.5, -6,
+                        size=2.2, height=2.6, col_name='建築')
+    bronze = mat('M_bell_bronze','#73674a',rough=.58,metal=.2)
+    box('bell_crossbeam',(1.93,.18,.21),(0,0,2.54),material=M_WOOD,col_name='建築',parent=bell_tower)
+    censer_revolve('temple_bell',((.39,0),(.4,.07),(.33,.17),(.3,.53),(.25,.72),(.08,.79)),
+                   bell_tower,(0,0,1.47),bronze,sides=32)
+    cyl('bell_hanger',.045,.28,(0,0,2.36),12,bronze,'建築',parent=bell_tower)
+    cyl('bell_striker',.09,.70,(0,-.82,1.73),16,M_WOOD,'建築',rot=(math.pi/2,0,0),parent=bell_tower)
     settle(build_pavilion, 'drum_tower', 9.0, -16.0, 1.0, -0.5, 7, size=2.2, height=2.3, col_name='建築')
 
     # ---- 中正主軸（X≈0，由南向北依山遞高，間距拉開）----
@@ -1234,11 +1251,20 @@ def build_scene():
     settle(build_hall, 'sansheng', -17,  -5,  0.8, -0.7,  6, w=4.5, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
     settle(build_hall, 'luohan',   -17,   3, -1.0,  0.7, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
     settle(build_hall, 'library',  -17,  11,  0.6,  0.5,  4, w=6.0, d=4.0, h_wall=2.8, h_eave=3.6, h_ridge=5.2, col_name='建築')
+    memorial = settle(build_hall,'memorial_hall',-14,20,0,0,0,w=4.8,d=3.3,
+                      h_wall=2.55,h_eave=2.55,h_ridge=1.45,n_cols=2,open_front=True,col_name='建築')
+    box('memorial_table',(3.25,.68,.12),(0,.66,1.45),material=M_WOOD,col_name='建築',parent=memorial)
+    for side in (-1,1):
+        box(f'memorial_table_leg_{side}',(.13,.53,.79),(side*1.37,.66,1.005),
+            material=M_WOOD,col_name='建築',parent=memorial)
 
     # ---- 東一軸（X≈+14）----
     settle(build_hall, 'juxian',    14, -9,  0.7,  0.6,  6, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
     settle(build_hall, 'fangzhang', 14, -1, -0.7,  0.5, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
     settle(build_pavilion, 'yingta', 14,  7,  0.8,  0.7,  4, size=2.4, height=3.4, col_name='建築')
+    meditation = settle(build_hall,'meditation_hall',13,17,0,0,0,w=4.8,d=3.25,
+                        h_wall=2.35,h_eave=2.35,h_ridge=1.32,n_cols=2,open_front=True,col_name='建築')
+    bodhi_position = (16.65, 13.25)
 
     # ---- 東二軸（X≈+23）----
     settle(build_hall, 'like',   23, -7,  0.7, -0.7, -6, w=4.0, d=3.0, h_wall=2.0, h_eave=2.6, h_ridge=3.8, col_name='建築')
@@ -1265,6 +1291,15 @@ def build_scene():
         (7.1,14.0,rear_level),(7.1,16.08,halfway-.02),
         (7.1,17.60,halfway-.02),(7.1,19.42,upper_level)
     ],1.54)
+    add_walk('meditation_hall_steps',[
+        (7.79,13.33,rear_level),(11.8,13.33,natural_height(11.8,13.33)),
+        (13,13.85,natural_height(13,13.85)),(13,15.03,meditation.location.z+.6)
+    ],1.52)
+    add_walk('memorial_hall_steps',[
+        (-7.15,19.68,upper_level),(-9.7,19.14,natural_height(-9.7,19.14)),
+        (-11.3,17.19,natural_height(-11.3,17.19)),(-14,17.17,natural_height(-14,17.17)),
+        (-14,18.0,memorial.location.z+.6)
+    ],1.52)
     # Follow the side of the lower halls, cross the court, then climb the front stairs.
     add_walk('main_hall_approach', [
         (5.35,-14.75,pond_level+.31),(5.35,-12.65,low_terrace-.027),
@@ -1276,7 +1311,7 @@ def build_scene():
     build_main_hall_court(court_level)
     build_censer(hx,1.42,court_level)
     terrain = build_terrain()
-    build_landscape()
+    build_landscape(bodhi_position)
     finish_forecourt()
     return terrain
 
