@@ -847,7 +847,11 @@ const plaqueGroup = new THREE.Group();
 }
 scene.add(plaqueGroup);
 
-// 相遇點標記（3D 地面圓盤，加高醒目）
+// 相遇點標記（3D 地面圓盤，調試用）。
+// 正式版默認隱藏金色標記（任務 #17）；僅在驗收模式（?gait-review=1）或
+// 顯式 ?debug=1 時顯示，便於調試 12 處相遇點的落腳、比例與點選範圍。
+const showMarkers = new URLSearchParams(location.search).get('gait-review') === '1'
+  || new URLSearchParams(location.search).get('debug') === '1';
 const markerGroup = new THREE.Group();
 scene.add(markerGroup);
 function buildMarkers() {
@@ -871,6 +875,7 @@ function buildMarkers() {
     dot.userData = { pointId: p.id };
     markerGroup.add(dot);
   });
+  markerGroup.visible = showMarkers;
 }
 buildMarkers();
 
@@ -1023,11 +1028,13 @@ canvas.addEventListener('pointerdown', (e) => {
     }
   }
 
-  // 再檢測相遇點標記
-  const hits = raycaster.intersectObjects(markerGroup.children, false);
-  if (hits.length > 0) {
-    const p = ENCOUNTER_POINTS.find(x => x.id === hits[0].object.userData.pointId);
-    if (p) showToast(`可駐足 · ${p.name}`);
+  // 再檢測相遇點標記（僅調試模式下標記可見時生效）
+  if (showMarkers) {
+    const hits = raycaster.intersectObjects(markerGroup.children, false);
+    if (hits.length > 0) {
+      const p = ENCOUNTER_POINTS.find(x => x.id === hits[0].object.userData.pointId);
+      if (p) showToast(`可駐足 · ${p.name}`);
+    }
   }
 });
 
