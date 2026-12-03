@@ -12,8 +12,8 @@
   header, nav, #status { position: fixed; z-index: 1; }
   header { top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   nav { bottom: calc(14px + env(safe-area-inset-bottom)); left: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  button, a, strong, #status { border: 1px solid #c6a871; padding: 9px 13px; border-radius: 6px; background: #302b22eb; color: inherit; }
-  button { font: inherit; cursor: pointer; }
+  button, select, a, strong, #status { border: 1px solid #c6a871; padding: 9px 13px; border-radius: 6px; background: #302b22eb; color: inherit; }
+  button, select { font: inherit; cursor: pointer; }
   button:disabled { opacity: .6; cursor: default; }
   a { text-decoration: none; }
   #status { top: 64px; left: 14px; max-width: calc(100% - 28px); }
@@ -29,6 +29,11 @@
 <nav aria-label="遊覽控制">
   <button id="overview" disabled>全寺鳥瞰</button>
   <button id="forecourt" disabled>山門石橋</button>
+  <select id="walker" disabled aria-label="選擇 3D 角色">
+    <option value="elder">老和尚</option>
+    <option value="man">男居士</option>
+    <option value="woman">女居士</option>
+  </select>
   <button id="walk" disabled>從石橋步行</button>
   <button id="incense" disabled aria-pressed="false">殿前點香</button>
   <button id="speed" disabled aria-pressed="false">慢放 ½</button>

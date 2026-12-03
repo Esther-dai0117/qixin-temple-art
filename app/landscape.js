@@ -8,6 +8,7 @@ const status = document.getElementById('status');
 const overview = document.getElementById('overview');
 const forecourt = document.getElementById('forecourt');
 const walk = document.getElementById('walk');
+const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
 
@@ -280,29 +281,89 @@ async function start() {
       phase = 'paused';
       walk.textContent = '繼續步行';
       walk.disabled = false;
+      walker.disabled = false;
     }
     if (phase === 'walking' && !gait.busy) {
       phase = 'done';
       walk.textContent = '重走石徑';
+      walker.disabled = false;
     }
     if (following) follow(delta);
     controls.update();
     renderer.render(scene, camera);
   });
 
-  try {
-    const { scene: elder } = await loader.loadAsync('../characters/elder/3d/elder.glb');
-    const bounds = new THREE.Box3().setFromObject(elder);
-    elder.scale.setScalar(1.68 / (bounds.max.y-bounds.min.y));
-    elder.position.y = -bounds.min.y * elder.scale.y;
-    elder.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
-    root.add(elder);
-    root.visible = false;
-    gait = new ElderGait(root, elder);
+  const roles = {
+    elder: { url: '../characters/elder/3d/elder.glb', height: 1.68 },
+    man: { url: '../characters/laypeople/3d/man.glb', height: 1.68 },
+    woman: { url: '../characters/laypeople/3d/woman.glb', height: 1.61 },
+  };
+  let currentRole, currentModel;
+  function placeAtStart() {
+    root.position.copy(waypoints[0]);
+    root.position.y = heightAt(root.position.x, root.position.z);
+    const direction = waypoints[1].clone().sub(waypoints[0]);
+    root.rotation.y = Math.atan2(direction.x, direction.z);
+    gait.resetStance();
+  }
+  function showFollow() {
+    root.visible = true;
+    following = resetFollow = true;
+    view = 'walk';
+    controls.enabled = false;
+    sun.castShadow = true;
+    sun.shadow.autoUpdate = true;
+  }
+
+  async function changeWalker(role, preview) {
+    const { url, height } = roles[role];
+    const { scene: model } = await loader.loadAsync(url);
+    const bounds = new THREE.Box3().setFromObject(model);
+    model.scale.setScalar(height / (bounds.max.y-bounds.min.y));
+    model.position.y = -bounds.min.y * model.scale.y;
+    model.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
+    root.add(model);
+    let nextGait;
+    try {
+      nextGait = new ElderGait(root, model);
+    } catch (error) {
+      root.remove(model);
+      throw error;
+    }
+    if (currentModel) root.remove(currentModel);
+    currentModel = model;
+    currentRole = role;
+    gait = nextGait;
     gait.groundHeight = heightAt;
     gait.sampleFootGround = true;
-    walk.disabled = false;
-    speed.disabled = false;
+    phase = 'ready';
+    walk.textContent = '從石橋步行';
+    speed.textContent = '慢放 ½';
+    speed.setAttribute('aria-pressed','false');
+    root.visible = false;
+    if (preview) {
+      placeAtStart();
+      showFollow();
+    }
+  }
+
+  try {
+    await changeWalker('elder', false);
+    walk.disabled = speed.disabled = walker.disabled = false;
+    walker.onchange = async () => {
+      walk.disabled = speed.disabled = walker.disabled = true;
+      try {
+        await changeWalker(walker.value, true);
+        status.hidden = true;
+      } catch (error) {
+        walker.value = currentRole;
+        status.hidden = false;
+        status.textContent = '角色載入失敗，可繼續使用目前角色。';
+        console.error(error);
+      } finally {
+        walk.disabled = speed.disabled = walker.disabled = false;
+      }
+    };
     speed.onclick = () => {
       const slow = gait.rate === 1;
       gait.rate = slow ? .5 : 1;
@@ -319,21 +380,13 @@ async function start() {
       if (phase === 'paused') {
         if (!gait.resume()) { phase = 'done'; walk.textContent = '重走石徑'; return; }
       } else {
-        root.position.copy(waypoints[0]);
-        root.position.y = heightAt(root.position.x, root.position.z);
-        const direction = waypoints[1].clone().sub(waypoints[0]);
-        root.rotation.y = Math.atan2(direction.x, direction.z);
-        gait.resetStance();
+        placeAtStart();
         gait.walk(waypoints);
       }
-      root.visible = true;
       phase = 'walking';
       walk.textContent = '停留';
-      following = resetFollow = true;
-      view = 'walk';
-      controls.enabled = false;
-      sun.castShadow = true;
-      sun.shadow.autoUpdate = true;
+      walker.disabled = true;
+      showFollow();
     };
   } catch (error) {
     status.hidden = false;

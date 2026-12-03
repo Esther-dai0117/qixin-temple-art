@@ -1,13 +1,14 @@
 # 棲心聖境｜老和尚 3D 樣段
 
-本目錄是「棲心聖境」老和尚 3D 樣段的可運行代碼。
+本目錄包含「棲心聖境」全寺遊覽與行持樣段的程式。
 
 ## 目錄說明
 
 - `index.html` — 老和尚與行持樣段入口
-- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速。點殿前香爐或「殿前點香」，空爐一次插上三炷香
+- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速，並可切換男居士、女居士或老和尚。點殿前香爐或「殿前點香」，空爐一次插上三炷香
 - `lib/` — 本地化的 Three.js 及擴展庫（離線可用）
-- `../characters/elder/3d/elder.glb` — 老和尚 3D 模型（由 2D 立繪 elder.png 圖生 3D 生成）
+- `../characters/elder/3d/elder.glb` — 老和尚 3D 模型
+- `../characters/laypeople/3d/man.glb`、`woman.glb` — 男、女居士的 3D 步行模型，可用 `blender --background --python tools/build-laypeople.py` 重建
 
 ## 已實現功能
 

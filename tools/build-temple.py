@@ -1077,7 +1077,10 @@ def textured_material(name, tint, profile):
         rgb_pixels, normal_pixels = bytearray(), bytearray()
         for x in range(size):
             h = heights[y*size+x]
-            delta = h*({'stone':56,'plaster':70}.get(profile,47))+rng.uniform(-4,4)
+            # Keep the stone and tile grain readable without a speckled finish.
+            contrast = {'stone':27,'tile':23,'plaster':70}.get(profile,47)
+            flecks = 1.5 if profile in ('stone','tile') else 4
+            delta = h*contrast+rng.uniform(-flecks,flecks)
             rgb_pixels.extend(int(min(255,max(0,value+delta))) for value in base)
             dx = heights[y*size+(x+1)%size]-heights[y*size+(x-1)%size]
             dy = heights[((y+1)%size)*size+x]-heights[((y-1)%size)*size+x]
@@ -1111,7 +1114,7 @@ def textured_material(name, tint, profile):
     tex = nodes.new('ShaderNodeTexImage')
     tex.image = packed_image(name+'_normal',normal_rows,linear=True)
     nmap = nodes.new('ShaderNodeNormalMap')
-    nmap.inputs['Strength'].default_value = .24 if profile=='plaster' else .45
+    nmap.inputs['Strength'].default_value = {'stone':.21,'tile':.17,'plaster':.24}.get(profile,.45)
     links.new(tex.outputs['Color'],nmap.inputs['Color'])
     links.new(nmap.outputs['Normal'],shader.inputs['Normal'])
     return material
