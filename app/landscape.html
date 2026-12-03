@@ -24,6 +24,7 @@
   }
   a { text-decoration: none; }
   #status { top: 64px; left: 14px; max-width: calc(100% - 28px); }
+  #sit-timer { border: 0; background: transparent; font-variant-numeric: tabular-nums; font-weight: 700; }
 </style>
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/","three/utils/":"./lib/utils/"}}
@@ -71,6 +72,15 @@
       <option value="3">右一拜墊</option>
     </select>
     <button id="kneel-confirm" hidden>跪上拜墊</button>
+    <select id="sit-minutes" aria-label="打坐時間" hidden>
+      <option value="1">一分鐘</option>
+      <option value="3" selected>三分鐘</option>
+      <option value="5">五分鐘</option>
+      <option value="10">十分鐘</option>
+    </select>
+    <button id="sit-start" hidden>開始打坐</button>
+    <button id="sit-cancel" hidden>結束打坐</button>
+    <span id="sit-timer" hidden aria-live="off" role="timer"></span>
   </div>
 </nav>
 <script type="module" src="./landscape.js"></script>

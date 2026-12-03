@@ -17,6 +17,10 @@ const ritualControls = document.getElementById('ritual-controls');
 const mat = document.getElementById('mat');
 const kneelConfirm = document.getElementById('kneel-confirm');
 const ritualAngle = document.getElementById('ritual-angle');
+const sitMinutes = document.getElementById('sit-minutes');
+const sitStart = document.getElementById('sit-start');
+const sitCancel = document.getElementById('sit-cancel');
+const sitTimer = document.getElementById('sit-timer');
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -457,11 +461,17 @@ async function start() {
   let ritualPose;
   // 本次進入行持視圖已完成的姿勢（防連點重複計數，對齊 offline 版 waitForRitual 防連點）
   const ritualDone = new Set();
+  // 盤坐計時（#23）：坐下不立即記帳，計時走完才記一筆（對齊 offline 版 meditation 邏輯）。
+  let meditation = null;   // { minutes, until } | null
+  let meditationRequest = 0;   // 使計時與離開行持視圖/切姿勢後失效
 
   function leaveRitual() {
     ritualRequest++;
     ritualPose = undefined;
     ritualDone.clear();
+    meditation = null;
+    meditationRequest++;
+    sitTimer.hidden = sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = true;
     localRitual.stage.visible = false;
     temple.visible = true;
     scene.background.set('#bbbfa9');
@@ -591,13 +601,16 @@ async function start() {
     function lightIncense() {
       leaveRitual();
       if (sticks.parent === null) {
-        censer.add(sticks);
-        incense.textContent = '已點三炷香';
-        incense.setAttribute('aria-pressed','true');
-        // 上香完成記一筆（#23）：三炷點燃後才計入，重複點不再計（sticks 已掛上）
+        // 上香完成記一筆（#23）：成功保存後才掛香，失敗提示並允許原地重試（#22/#23）。
         if (appendAction('incense')) {
+          censer.add(sticks);
+          incense.textContent = '已點三炷香';
+          incense.setAttribute('aria-pressed','true');
           status.hidden = false;
           status.textContent = '上香圓滿，小菩提樹添了一片葉。';
+        } else {
+          status.hidden = false;
+          status.textContent = '紀錄未能儲存，請再點一次香。';
         }
       }
       following = false;
@@ -643,6 +656,7 @@ async function start() {
       ritualButtons.forEach(button => { button.disabled = false; });
     }
     if (following) follow(delta);
+    if (meditation) updateMeditationTimer();
     controls.update();
     renderer.render(scene, camera);
   });
@@ -748,19 +762,35 @@ async function start() {
       mat.hidden = pose !== 'kneel';
       kneelConfirm.hidden = !waiting;
       ritualAngle.hidden = pose === 'sit';
+      // 盤坐(#23)：進入坐姿只顯示計時控件，計時走完才記一筆（對齊 offline 版）。
+      const isSit = pose === 'sit' && !waiting;
+      sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = sitTimer.hidden = !isSit;
+      if (isSit) {
+        meditation = null;
+        meditationRequest++;
+        sitTimer.textContent = '';
+      } else {
+        // 切離盤坐姿勢時作廢進行中的計時（不記帳）。
+        meditation = null;
+        meditationRequest++;
+      }
       // 完成型姿勢寫入行持記錄（#23），防同一姿勢連點重複計入：
-      // 合十=join、跪拜(跪上拜墊)=bow(帶拜墊)、盤坐=meditation。
-      // 站墊後等待(waiting=true)不計，須確認跪上才計。
-      if (!waiting && !ritualDone.has(pose)) {
-        ritualDone.add(pose);
+      // 合十=join、跪拜(跪上拜墊)=bow(帶拜墊)。盤坐由計時結束時另行記帳。
+      if (!waiting && pose !== 'sit' && !ritualDone.has(pose)) {
         let kind = null, detail = {};
         if (pose === 'palms') kind = 'join';
         else if (pose === 'kneel') { kind = 'bow'; detail = { mat: Number(mat.value) + 1 }; }
-        else if (pose === 'sit') kind = 'meditation';
-        if (kind && appendAction(kind, detail)) {
-          status.hidden = false;
-          const name = pose === 'palms' ? '合十' : pose === 'kneel' ? '跪拜' : '靜坐';
-          status.textContent = `${name}圓滿，小菩提樹添了一片葉。`;
+        if (kind) {
+          // 成功保存後才標記已完成；保存失敗提示並允許原地重試（#22/#23）。
+          if (appendAction(kind, detail)) {
+            ritualDone.add(pose);
+            status.hidden = false;
+            const name = pose === 'palms' ? '合十' : '跪拜';
+            status.textContent = `${name}圓滿，小菩提樹添了一片葉。`;
+          } else {
+            status.hidden = false;
+            status.textContent = '紀錄未能儲存，請再試一次。';
+          }
         }
       }
       controls.enabled = true;
@@ -795,6 +825,45 @@ async function start() {
     ritualAngle.textContent = sideways ? '回正視角' : '看側面';
     aimRitual();
   };
+  // 盤坐計時（#23）：開始打坐 → 倒數 → 歸零才記一筆；可中途結束（不記帳）。
+  sitStart.onclick = () => {
+    if (meditation || ritualPose !== 'sit') return;
+    const minutes = Number(sitMinutes.value) || 3;
+    const request = ++meditationRequest;
+    meditation = { minutes, until: Date.now() + minutes * 60000, request };
+    sitMinutes.hidden = sitStart.hidden = true;
+    sitCancel.hidden = sitTimer.hidden = false;
+    updateMeditationTimer();
+  };
+  sitCancel.onclick = () => {
+    meditation = null;
+    meditationRequest++;
+    sitTimer.hidden = true;
+    sitMinutes.hidden = sitStart.hidden = false;
+    sitCancel.hidden = true;
+    status.hidden = false;
+    status.textContent = '已結束打坐，未計入行持紀錄。';
+  };
+  function updateMeditationTimer() {
+    if (!meditation || meditation.request !== meditationRequest || ritualPose !== 'sit') return;
+    const remaining = Math.max(0, Math.ceil((meditation.until - Date.now()) / 1000));
+    sitTimer.textContent = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+    if (remaining > 0) return;
+    // 計時走完：成功保存後才標記完成；失敗提示並允許重試（#22/#23）。
+    const { minutes } = meditation;
+    meditation = null;
+    sitTimer.hidden = true;
+    sitMinutes.hidden = sitStart.hidden = false;
+    sitCancel.hidden = true;
+    if (appendAction('meditation', { minutes })) {
+      ritualDone.add('sit');
+      status.hidden = false;
+      status.textContent = '靜坐圓滿，小菩提樹添了一片葉。';
+    } else {
+      status.hidden = false;
+      status.textContent = '紀錄未能儲存，請重新開始打坐或再試一次。';
+    }
+  }
   const matRay = new THREE.Raycaster();
   const matPointer = new THREE.Vector2();
   const matDown = new THREE.Vector2();
