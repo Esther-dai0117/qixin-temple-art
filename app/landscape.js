@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { ElderGait } from './elder-gait.js';
 import { createLayRitual } from './lay-ritual.js';
 import { playTempleBell, setupTempleVisits } from './temple-visits.js';
+import { encounterPoints, findEncounter, rollEncounter } from './landscape-encounters.js';
+import { createTempleWeather } from './landscape-weather.js';
 
 const canvas = document.querySelector('canvas');
 const status = document.getElementById('status');
@@ -14,6 +16,7 @@ const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
 const encounter = document.getElementById('encounter');
+const meetElder = document.getElementById('meet-elder');
 const ritualControls = document.getElementById('ritual-controls');
 const mat = document.getElementById('mat');
 const kneelConfirm = document.getElementById('kneel-confirm');
@@ -24,6 +27,8 @@ const sitCancel = document.getElementById('sit-cancel');
 const sitSave = document.getElementById('sit-save');
 const sitTimer = document.getElementById('sit-timer');
 const destination = document.getElementById('destination');
+const avatarLabel = document.getElementById('avatar-label');
+const editAvatarName = document.getElementById('edit-avatar-name');
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -200,6 +205,12 @@ async function start() {
     }
   }
   applySeason(currentSeason);
+  const weather = createTempleWeather(scene,temple,groundColorAttr);
+  const weatherControl = document.getElementById('weather');
+  weatherControl.value = currentSeason === 'winter' ? 'snow' : 'sunny';
+  weather.setWeather(weatherControl.value);
+  weatherControl.onchange = () => weather.setWeather(weatherControl.value);
+  weatherControl.disabled = false;
 
   const local = new THREE.Vector3();
   temple.traverse(obj => {
@@ -451,37 +462,19 @@ async function start() {
   });
 
   const root = new THREE.Group();
-  scene.add(root);
+  const elderAtTemple = new THREE.Group();
+  scene.add(root, elderAtTemple);
+  elderAtTemple.visible = false;
+  const encounterParameter = new URLSearchParams(location.search).get('encounter');
+  const reviewEncounter = encounterParameter === 'none' || !!findEncounter(encounterParameter);
+  let encounterRequest = 0;
+  let visibleEncounter = null;
 
-  // ============================================================
-  // 十二相遇點（#16）：把 index.html 樣段的 12 處相遇點，落到真 3D 全寺地面。
-  // 每點用 temple.glb 的實際建築幾何作錨（anchor 對象名），(x,z) 為世界座標；
-  // 站立高度由 heightAt(x,z) 精確取樣路面，腳貼地、經柱後合理遮擋。
-  // yaw 為角色面朝方向（弧度，atan2(x,z)，朝 -Z 北／+Z 南），
-  // 依「面朝中軸大殿或所臨建築」設定，可逐點微調。
-  // 對齊 index.html 的命名與語義：山門/溪橋/溪岸/池岸/池畔小徑(鐘樓)/殿前/
-  // 廊院(西配殿)/東廂(方丈)/古樹下/塔林(隋塔)/藏經閣前/後院。
-  // ============================================================
-  const ENCOUNTER_POINTS_3D = [
-    { id: 1,  name: '山門',     anchor: 'gate_base',            x: 22.0,  z: 26.0,  yaw: Math.PI * -0.5 },
-    { id: 2,  name: '溪橋',     anchor: 'fenggan_deck_6',       x: 29.0,  z: 36.45, yaw: Math.PI * 0.5  },
-    { id: 3,  name: '溪岸',     anchor: 'creek_surface',        x: -14.0, z: 36.0,  yaw: Math.PI * -0.5 },
-    { id: 4,  name: '池岸',     anchor: 'pond_side_path_000',   x: 0.2,   z: 21.8,  yaw: Math.PI * 0.5  },
-    { id: 5,  name: '池畔小徑', anchor: 'bell_tower_base',      x: -10.0, z: 17.5,  yaw: Math.PI * 0.5  },
-    { id: 6,  name: '殿前',     anchor: 'main_hall_court_0',    x: 0.0,   z: -1.7,  yaw: Math.PI  },
-    { id: 7,  name: '廊院',     anchor: 'anyang_base',          x: -18.4, z: 12.4,  yaw: Math.PI * 0.5  },
-    { id: 8,  name: '東廂',     anchor: 'fangzhang_base',       x: 13.3,  z: 0.5,   yaw: Math.PI * -0.5 },
-    { id: 9,  name: '古樹下',   anchor: 'ancient_ginkgo_2_2',   x: 16.0,  z: 6.0,   yaw: Math.PI * -0.5 },
-    { id: 10, name: '塔林',     anchor: 'sui_pagoda_retaining', x: -12.3, z: 30.5,  yaw: Math.PI * 0.5  },
-    { id: 11, name: '藏經閣前', anchor: 'library_base',         x: -16.4, z: -11.5, yaw: Math.PI * 0.5  },
-    { id: 12, name: '後院',     anchor: 'guanyin_base',         x: 8.0,   z: -30.0, yaw: Math.PI * 0.5  },
-  ];
-  // 站到某相遇點：以 heightAt 貼地，並朝 yaw 方向。
-  function standAtEncounter(point) {
-    const y = heightAt(point.x, point.z);
-    root.position.set(point.x, y, point.z);
-    root.rotation.y = point.yaw;
-    gait.resetStance();
+  function hideEncounter() {
+    encounterRequest++;
+    visibleEncounter = null;
+    elderAtTemple.visible = false;
+    meetElder.hidden = true;
   }
   function fitOverview() {
     controls.target.set(4, 5, 5);
@@ -528,7 +521,7 @@ async function start() {
   const cameraRay = new THREE.Raycaster();
   const obstacles = [];
   temple.traverse(obj => {
-    if (obj.isMesh && /^(ancient_|woodland_|gate_(pier|col)|approach_wall_|fenggan_rail_)/.test(obj.name)) {
+    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
       obstacles.push({ obj, bounds: new THREE.Box3().setFromObject(obj) });
     }
   });
@@ -586,21 +579,17 @@ async function start() {
     camera.updateProjectionMatrix();
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     if (view === 'overview') fitOverview();
+    if (view === 'meeting') focusEncounter();
   };
   window.addEventListener('resize', applySize);
   applySize();
-  overview.disabled = false;
   overview.onclick = () => {
-    leaveRitual();
-    following = false;
-    view = 'overview';
-    sun.castShadow = false;
-    controls.enabled = true;
-    fitOverview();
+    if (view !== 'overview') void enterOverview(reviewEncounter ? findEncounter(encounter.value) : rollEncounter());
   };
   forecourt.disabled = false;
   forecourt.onclick = () => {
     leaveRitual();
+    hideEncounter();
     following = false;
     view = 'forecourt';
     controls.enabled = true;
@@ -642,6 +631,7 @@ async function start() {
     const down = new THREE.Vector2();
     function lightIncense() {
       leaveRitual();
+      hideEncounter();
       if (sticks.parent === null) {
         // 上香完成記一筆（#23）：成功保存後才掛香，失敗提示並允許原地重試（#22/#23）。
         if (appendAction('incense')) {
@@ -683,7 +673,7 @@ async function start() {
   renderer.setAnimationLoop(now => {
     const delta = Math.min(.05, (now-time)/1000);
     time = now;
-    gait?.update(delta);
+    if (currentModel?.parent === root) gait?.update(delta);
     if (phase === 'pausing' && !gait.busy) {
       phase = 'paused';
       walk.textContent = '繼續步行';
@@ -700,6 +690,8 @@ async function start() {
     if (following) follow(delta);
     if (meditation) updateMeditationTimer();
     controls.update();
+    weather.update(delta,controls.target);
+    updateAvatarLabel();
     renderer.render(scene, camera);
   });
 
@@ -709,7 +701,169 @@ async function start() {
     woman: { url: '../characters/laypeople/3d/woman.glb', height: 1.61 },
   };
   let currentRole, currentModel;
+  let elderAsset, elderStance;
+  const labelPosition = new THREE.Vector3();
+  let ritualHeight = 0;
+
+  function updateAvatarLabel() {
+    const name = readRecord().avatarName;
+    const figure = view === 'ritual' ? localRitual.figure : root.visible && root;
+    avatarLabel.hidden = !name || !figure || !currentRole || currentRole === 'elder';
+    if (avatarLabel.hidden) return;
+    labelPosition.set(0,(view === 'ritual' ? ritualHeight : roles[currentRole].height) + .09,0);
+    camera.updateMatrixWorld();
+    figure.localToWorld(labelPosition).project(camera);
+    if (Math.abs(labelPosition.x) > 1 || Math.abs(labelPosition.y) > 1 || Math.abs(labelPosition.z) > 1) {
+      avatarLabel.hidden = true;
+      return;
+    }
+    if (avatarLabel.textContent !== name) avatarLabel.textContent = name;
+    avatarLabel.style.left = `${(labelPosition.x + 1) * 50}%`;
+    avatarLabel.style.top = `${(1 - labelPosition.y) * 50}%`;
+  }
+
+  const nameDialog = document.getElementById('avatar-name-dialog');
+  const nameForm = nameDialog.querySelector('form');
+  const nameFeedback = document.getElementById('avatar-name-feedback');
+  const nameInput = nameForm.elements.avatarName;
+  const nameSegments = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-Hant') : null;
+  editAvatarName.onclick = () => {
+    nameInput.value = readRecord().avatarName || '';
+    nameFeedback.hidden = true;
+    nameDialog.showModal();
+  };
+  document.getElementById('close-avatar-name').onclick = () => nameDialog.close();
+  nameForm.onsubmit = event => {
+    event.preventDefault();
+    const name = nameInput.value.trim().normalize('NFC');
+    const length = [...(nameSegments ? nameSegments.segment(name) : name)].length;
+    if (length > 8) {
+      nameFeedback.hidden = false;
+      nameFeedback.textContent = '名字最多 8 字，請縮短後再儲存。';
+      return;
+    }
+    if (!saveRecord({ ...readRecord(), avatarName: name })) {
+      nameFeedback.hidden = false;
+      nameFeedback.textContent = '名字未能儲存，請再試一次。';
+      return;
+    }
+    nameDialog.close();
+  };
+
+  async function prepareWalker(role) {
+    const { url, height } = roles[role];
+    const { scene: model } = await loadModel(url);
+    const bounds = new THREE.Box3().setFromObject(model);
+    model.scale.setScalar(height / (bounds.max.y - bounds.min.y));
+    model.position.y = -bounds.min.y * model.scale.y;
+    model.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
+    return model;
+  }
+
+  function loadElder() {
+    elderAsset ||= prepareWalker('elder').catch(error => {
+      elderAsset = null;
+      throw error;
+    });
+    return elderAsset;
+  }
+
+  async function enterOverview(point) {
+    leaveRitual();
+    hideEncounter();
+    if (currentModel?.parent === root) gait.resetStance();
+    following = root.visible = false;
+    phase = 'ready';
+    walk.disabled = walker.disabled = false;
+    walk.textContent = '從石橋步行';
+    view = 'overview';
+    status.hidden = true;
+    sun.castShadow = false;
+    controls.enabled = true;
+    fitOverview();
+    if (!point) {
+      if (reviewEncounter) {
+        status.hidden = false;
+        status.textContent = '相遇驗收：未遇見';
+      }
+      return;
+    }
+    const request = encounterRequest;
+    try {
+      const elder = await loadElder();
+      if (request !== encounterRequest) return;
+      elderAtTemple.position.set(point.x, heightAt(point.x, point.z), point.z);
+      elderAtTemple.rotation.y = point.yaw;
+      elderAtTemple.add(elder);
+      if (!elderStance) {
+        elderStance = new ElderGait(elderAtTemple, elder);
+        elderStance.groundHeight = heightAt;
+        elderStance.sampleFootGround = true;
+      }
+      elderStance.resetStance();
+      visibleEncounter = point;
+      elderAtTemple.visible = true;
+      meetElder.hidden = false;
+      meetElder.textContent = `老和尚在${point.name}`;
+      aimLocalLight(elderAtTemple.position);
+      sun.castShadow = true;
+      sun.shadow.autoUpdate = false;
+      sun.shadow.needsUpdate = true;
+      if (reviewEncounter) focusEncounter();
+    } catch (error) {
+      if (request !== encounterRequest) return;
+      status.hidden = false;
+      status.textContent = '老和尚載入失敗，仍可繼續遊覽。';
+      console.error(error);
+    }
+  }
+
+  function focusEncounter() {
+    if (!visibleEncounter) return;
+    view = 'meeting';
+    controls.enabled = true;
+    local.copy(elderAtTemple.position).y += .88;
+    const plaque = visibleEncounter.id === 1 && temple.getObjectByName('qixin_plaque_calligraphy');
+    if (plaque) {
+      controls.target.copy(worldCenter(plaque)).lerp(local, .45);
+      controls.target.y -= .18;
+      const horizontalDistance = Math.max(7,5.4 / camera.aspect);
+      camera.position.copy(controls.target).add(new THREE.Vector3(horizontalDistance,.55,.32));
+    } else {
+      shoulderView(frameOffset, visibleEncounter.yaw, -1);
+      shoulderView(alternate, visibleEncounter.yaw, 1);
+      const left = usableCameraDistance(frameOffset), right = usableCameraDistance(alternate);
+      const position = left >= right ? frameOffset : alternate;
+      controls.target.copy(local);
+      camera.position.copy(position).sub(local).setLength(Math.max(1.15, Math.max(left,right)-.26)).add(local);
+    }
+    aimLocalLight(elderAtTemple.position);
+    sun.castShadow = true;
+    sun.shadow.autoUpdate = false;
+    sun.shadow.needsUpdate = true;
+    controls.update();
+    status.hidden = false;
+    status.textContent = reviewEncounter
+      ? `相遇點 ${visibleEncounter.id} · ${visibleEncounter.name}`
+      : `老和尚在${visibleEncounter.name}停留。`;
+  }
+
+  meetElder.onclick = focusEncounter;
+  const elderSelection = new THREE.Raycaster();
+  const clickStart = new THREE.Vector2(), screenPoint = new THREE.Vector2();
+  canvas.addEventListener('pointerdown', event => clickStart.set(event.clientX,event.clientY));
+  canvas.addEventListener('pointerup', event => {
+    if (!visibleEncounter || !event.isPrimary || Math.hypot(event.clientX-clickStart.x,event.clientY-clickStart.y) > 7) return;
+    const bounds = canvas.getBoundingClientRect();
+    screenPoint.set(2*(event.clientX-bounds.left)/bounds.width-1,1-2*(event.clientY-bounds.top)/bounds.height);
+    elderSelection.setFromCamera(screenPoint,camera);
+    const hit = elderSelection.intersectObject(elderAtTemple,true)[0];
+    if (hit && cameraClearance(camera.position,hit.point) + .02 >= hit.distance) focusEncounter();
+  });
+
   function placeAtStart() {
+    hideEncounter();
+    if (currentModel.parent !== root) root.add(currentModel);
     root.position.copy(waypoints[0]);
     root.position.y = heightAt(root.position.x, root.position.z);
     const direction = waypoints[1].clone().sub(waypoints[0]);
@@ -718,6 +872,7 @@ async function start() {
   }
   function showFollow() {
     leaveRitual();
+    hideEncounter();
     root.visible = true;
     following = resetFollow = true;
     view = 'walk';
@@ -727,12 +882,7 @@ async function start() {
   }
 
   async function changeWalker(role, preview) {
-    const { url, height } = roles[role];
-    const { scene: model } = await loadModel(url);
-    const bounds = new THREE.Box3().setFromObject(model);
-    model.scale.setScalar(height / (bounds.max.y-bounds.min.y));
-    model.position.y = -bounds.min.y * model.scale.y;
-    model.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
+    const model = await (role === 'elder' ? loadElder() : prepareWalker(role));
     root.add(model);
     let nextGait;
     try {
@@ -741,10 +891,11 @@ async function start() {
       root.remove(model);
       throw error;
     }
-    if (currentModel) root.remove(currentModel);
+    if (currentModel && currentModel !== model) root.remove(currentModel);
     currentModel = model;
     currentRole = role;
     ritualControls.hidden = role === 'elder';
+    editAvatarName.hidden = role === 'elder';
     gait = nextGait;
     gait.groundHeight = heightAt;
     gait.sampleFootGround = true;
@@ -778,6 +929,7 @@ async function start() {
   async function showRitual(pose, waiting = false, keepCamera = false) {
     if (currentRole === 'elder' || !gait || gait.busy) return;
     if (pose === 'sit' && ritualPose === 'sit' && (meditation || meditationToSave)) return;
+    hideEncounter();
     const request = ++ritualRequest;
     const suffix = waiting ? '' : '-' + pose;
     const url = '../characters/laypeople/3d/' + currentRole + suffix + '.glb';
@@ -806,6 +958,7 @@ async function start() {
       localRitual.stage.position.set(0,0,0);
       if (isSit) localRitual.stage.position.copy(meditationStage);
       localRitual.place(pose, model, Number(mat.value), waiting);
+      ritualHeight = new THREE.Box3().setFromObject(model).max.y - worldCenter(localRitual.figure).y;
       mat.hidden = pose !== 'kneel';
       kneelConfirm.hidden = !waiting;
       ritualAngle.hidden = pose === 'sit';
@@ -977,6 +1130,7 @@ async function start() {
     const place = destinations[key];
     if (!place) return;
     leaveRitual();
+    hideEncounter();
     following = root.visible = false;
     gait.resetStance();
     phase = 'ready';
@@ -1005,22 +1159,17 @@ async function start() {
     await changeWalker(initialRole, false);
     walker.value = initialRole;
     walk.disabled = speed.disabled = walker.disabled = destination.disabled = false;
-    encounter.disabled = false;
-    encounter.onchange = () => {
-      if (!encounter.value) return;
-      const point = ENCOUNTER_POINTS_3D.find(p => String(p.id) === encounter.value);
-      if (!point) return;
-      leaveRitual();
-      following = false;
-      view = 'overview';
-      standAtEncounter(point);
-      root.visible = true;
-      showFollow();
-      status.hidden = false;
-      status.textContent = `相遇點 ${point.id} · ${point.name}（${point.anchor}）`;
-    };
+    overview.disabled = false;
+    if (reviewEncounter) {
+      for (const point of encounterPoints) encounter.add(new Option(`${point.id} · ${point.name}`,point.id));
+      encounter.value = encounterParameter;
+      encounter.hidden = encounter.disabled = false;
+      encounter.onchange = () => { void enterOverview(findEncounter(encounter.value)); };
+    }
+    if (view === 'overview') void enterOverview(reviewEncounter ? findEncounter(encounterParameter) : rollEncounter());
     walker.onchange = async () => {
       leaveRitual();
+      hideEncounter();
       walk.disabled = speed.disabled = walker.disabled = true;
       try {
         await changeWalker(walker.value, true);

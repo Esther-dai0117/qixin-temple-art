@@ -29,6 +29,13 @@ python3 -m http.server 8777 --bind 127.0.0.1
 
 更新場景或程式後，從同一個 checkout 執行 `python3 tools/build-offline-landscape.py`，重新產生 `offline/landscape.html` 單檔。
 
+## 全寺相遇驗收
+
+- `app/?encounter=1` 直接進入山門近景。手機直幅確認老和尚全身和「棲心聖境」四字同時可見。
+- 驗收頁的「十二相遇點」可依序切換站位。`app/?encounter=none` 固定不遇見，畫面應沒有老和尚或停留入口。
+- 離線候選包同樣接受上述查詢參數。`?season=winter&encounter=1` 可同時驗收冬季預設下雪及山門站位。
+- 在 Node.js 22.15 以上執行 `node --test tests/landscape-encounters.test.mjs`，校驗抽籤、落腳高度、水面和障礙物淨空。
+
 ## 技術棧
 
 - Three.js 0.160.0（本地化，離線可用）

@@ -25,6 +25,8 @@ def build():
         'qixin/gait': 'elder-gait.js',
         'qixin/ritual': 'lay-ritual.js',
         'qixin/visits': 'temple-visits.js',
+        'qixin/encounters': 'landscape-encounters.js',
+        'qixin/weather': 'landscape-weather.js',
     }
     imports = {}
     for name, filename in modules.items():

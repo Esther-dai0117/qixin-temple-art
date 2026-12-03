@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { encounterPoints, findEncounter, rollEncounter } from '../app/landscape-encounters.js';
+
+test('the overview rolls once on a miss and chooses from all 12 points on a hit', () => {
+  let calls = 0;
+  assert.equal(rollEncounter(() => { calls++; return .45; }), null);
+  assert.equal(calls, 1);
+  for (const [index, point] of encounterPoints.entries()) {
+    const rolls = [.449, (index + .5) / 12];
+    assert.equal(rollEncounter(() => rolls.shift()), point);
+    assert.equal(findEncounter(String(point.id)), point);
+    assert.equal(rolls.length, 0);
+  }
+  assert.equal(new Set(encounterPoints.map(point => point.id)).size, 12);
+  assert.equal(findEncounter('none'), null);
+  assert.equal(findEncounter('13'), null);
+});
+
+test('the shipped temple model supports every encounter outside water and solid obstacles', async () => {
+  const three = new URL('../app/lib/three.module.js', import.meta.url).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) { return next(specifier === 'three' ? three : specifier, context); },
+  });
+  // This test needs mesh data, so the GLTF loader can skip decoding texture pixels.
+  globalThis.self = globalThis;
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  let THREE, GLTFLoader;
+  try {
+    THREE = await import(three);
+    ({ GLTFLoader } = await import('../app/lib/GLTFLoader.js'));
+  } finally {
+    hooks.deregister();
+  }
+  const glb = await readFile(new URL('../out_temple/temple.glb', import.meta.url));
+  const buffer = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
+  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
+  scene.updateMatrixWorld(true);
+
+  const floors = [], solids = [], water = [];
+  scene.traverse(object => {
+    if (!object.isMesh) return;
+    const { name } = object;
+    if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps)_\d+)$/.test(name) ||
+        name.startsWith('temple_terrace_') && !name.includes('_flags')) floors.push(object);
+    if (/^(creek_surface|pond_water)$/.test(name)) water.push(object);
+    if (/^(censer_|temple_bell|bell_striker|sui_tier_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post))/.test(name)) {
+      solids.push({ name, bounds: new THREE.Box3().setFromObject(object) });
+    }
+  });
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  const height = (x,z,meshes) => {
+    ray.ray.origin.set(x,40,z);
+    return ray.intersectObjects(meshes,false)[0]?.point.y;
+  };
+  for (const point of encounterPoints) {
+    const { name,x,z,anchor } = point;
+    assert.ok(scene.getObjectByName(anchor), `${name}: landmark`);
+    const y = height(x,z,floors);
+    assert.ok(Number.isFinite(y), `${name}: standing surface`);
+    for (const [dx,dz] of [[.19,.13],[.19,-.13],[-.19,.13],[-.19,-.13],[0,0]]) {
+      const footY = height(x+dx,z+dz,floors);
+      assert.ok(Math.abs(footY - y) <= .14, `${name}: landing height ${JSON.stringify({ y, footY, dx, dz })}`);
+      assert.ok((height(x+dx,z+dz,water) ?? -Infinity) < footY - .035, `${name}: water at foot height`);
+    }
+    const standing = new THREE.Box3(new THREE.Vector3(x-.21,y+.1,z-.21), new THREE.Vector3(x+.21,y+1.68,z+.21));
+    const collisions = solids.filter(({bounds}) => standing.intersectsBox(bounds)).map(({name}) => name);
+    assert.deepEqual(collisions, [], `${name}: body clearance`);
+  }
+});

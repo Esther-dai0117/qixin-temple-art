@@ -26,13 +26,14 @@
   a { text-decoration: none; }
   #status { top: 64px; left: 14px; max-width: calc(100% - 28px); }
   #sit-timer { border: 0; background: transparent; font-variant-numeric: tabular-nums; font-weight: 700; }
-  #visit { width: min(28rem, calc(100% - 24px)); max-height: 62dvh; margin: auto auto calc(14px + env(safe-area-inset-bottom)); color: #f7ead2; background: #302b22; border: 1px solid #c6a871; border-radius: 8px; }
-  #visit::backdrop { background: #18201738; }
-  #visit h2 { margin: 0; font-size: 1.15em; }
-  #visit header { position: static; }
-  #visit form, #visit label { display: grid; gap: 6px; }
-  #visit form { margin-top: 12px; }
-  #visit input { min-width: 0; width: 100%; border: 1px solid #c6a871; border-radius: 6px; padding: 8px; background: #fbf1de; color: #302b22; }
+  dialog { width: min(28rem, calc(100% - 24px)); max-height: 62dvh; margin: auto auto calc(14px + env(safe-area-inset-bottom)); color: #f7ead2; background: #302b22; border: 1px solid #c6a871; border-radius: 8px; }
+  dialog::backdrop { background: #18201738; }
+  dialog h2 { margin: 0; font-size: 1.15em; }
+  dialog header { position: static; }
+  dialog form, dialog label { display: grid; gap: 6px; }
+  dialog form { margin-top: 12px; }
+  dialog input { min-width: 0; width: 100%; border: 1px solid #c6a871; border-radius: 6px; padding: 8px; background: #fbf1de; color: #302b22; }
+  #avatar-label { position: fixed; pointer-events: none; width: max-content; transform: translate(-50%,calc(-100% - 5px)); padding: 2px 7px; border: 1px solid #c6a871; border-radius: 4px; background: #302b22eb; font-size: .85rem; }
   #visit-feedback:empty { display: none; }
   #lamp-records { padding-inline-start: 1.25rem; }
   #lamp-records li { margin-block: 6px; overflow-wrap: anywhere; }
@@ -44,6 +45,7 @@
 </head>
 <body>
 <canvas aria-label="棲心聖境三維全寺，可拖曳旋轉"></canvas>
+<span id="avatar-label" hidden aria-hidden="true"></span>
 <header><strong>棲心聖境</strong><a href="./index.html?sample=1">老和尚樣段</a></header>
 <p id="status" role="status">載入全寺 3D 場景…</p>
 <nav aria-label="遊覽控制">
@@ -54,9 +56,15 @@
     <option value="man">男居士</option>
     <option value="woman">女居士</option>
   </select>
+  <button id="edit-avatar-name" hidden>自定名字</button>
   <button id="walk" disabled>從石橋步行</button>
   <button id="incense" disabled aria-pressed="false">殿前點香</button>
   <button id="speed" disabled aria-pressed="false">慢放 ½</button>
+  <select id="weather" disabled aria-label="天氣">
+    <option value="sunny">晴天</option>
+    <option value="rain">下雨</option>
+    <option value="snow">下雪</option>
+  </select>
   <select id="destination" disabled aria-label="今天想去哪兒？">
     <option value="">想去哪兒？</option>
     <option value="pond">放生池</option>
@@ -65,20 +73,9 @@
     <option value="library">藏經閣</option>
     <option value="memorial">追思堂</option>
   </select>
-  <select id="encounter" disabled aria-label="十二相遇點（落 3D 地面調試）">
-    <option value="">十二相遇點…</option>
-    <option value="1">1 · 山門</option>
-    <option value="2">2 · 溪橋</option>
-    <option value="3">3 · 溪岸</option>
-    <option value="4">4 · 池岸</option>
-    <option value="5">5 · 池畔小徑</option>
-    <option value="6">6 · 殿前</option>
-    <option value="7">7 · 廊院</option>
-    <option value="8">8 · 東廂</option>
-    <option value="9">9 · 古樹下</option>
-    <option value="10">10 · 塔林</option>
-    <option value="11">11 · 藏經閣前</option>
-    <option value="12">12 · 後院</option>
+  <button id="meet-elder" hidden>看看老和尚</button>
+  <select id="encounter" hidden disabled aria-label="十二相遇點驗收">
+    <option value="none">未遇見</option>
   </select>
   <div id="ritual-controls" hidden>
     <button id="palms">合十</button>
@@ -139,6 +136,14 @@
     <ul id="lamp-records" aria-label="已留的燈"></ul>
   </section>
   <p id="visit-feedback" role="status"></p>
+</dialog>
+<dialog id="avatar-name-dialog" aria-labelledby="avatar-name-title">
+  <header><h2 id="avatar-name-title">自定名字</h2><button type="button" id="close-avatar-name">取消</button></header>
+  <form>
+    <label>名字（最多 8 字）<input name="avatarName" autocomplete="off" dir="auto"></label>
+    <button>儲存名字</button>
+  </form>
+  <p id="avatar-name-feedback" role="status" hidden></p>
 </dialog>
 <script type="module" src="./landscape.js"></script>
 </body>
