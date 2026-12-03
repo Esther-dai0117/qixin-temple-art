@@ -4,7 +4,8 @@
 
 ## 目錄說明
 
-- `index.html` — 單文件入口（手機直式、離線可跑）
+- `index.html` — 老和尚與行持樣段入口
+- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速
 - `lib/` — 本地化的 Three.js 及擴展庫（離線可用）
 - `../characters/elder/3d/elder.glb` — 老和尚 3D 模型（由 2D 立繪 elder.png 圖生 3D 生成）
 
@@ -19,11 +20,11 @@
 ## 運行方式
 
 ```bash
-cd app
-python3 -m http.server 8777
+python3 -m http.server 8777 --bind 127.0.0.1
 ```
 
-瀏覽器打開 http://127.0.0.1:8777/
+從倉庫根目錄啟動後，打開 `http://127.0.0.1:8777/app/`，選「全寺 3D 遊覽」。
+全寺樣段的 Three.js、角色和場景模型均取自本機檔案，由本機伺服器提供。
 
 ## 技術棧
 

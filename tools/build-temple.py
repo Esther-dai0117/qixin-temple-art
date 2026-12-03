@@ -23,6 +23,7 @@ import bpy
 import bmesh
 import math
 import os
+import random
 from mathutils import Vector
 
 # ============================================================
@@ -214,13 +215,13 @@ M_WOOD   = None   # 木構斗拱（深赭）
 
 def make_materials():
     global M_ROOF, M_RIDGE, M_PILLAR, M_WALL, M_STONE, M_WATER, M_WOOD
-    M_ROOF   = mat('M_roof',   '#3f4750', rough=0.75)   # 深青灰瓦（更沉稳、有對比）
+    M_ROOF   = mat('M_roof',   '#514b43', rough=0.79)   # 深青灰瓦（更沉稳、有對比）
     M_RIDGE  = mat('M_ridge',  '#e6b84a', rough=0.45, metal=0.2)   # 明金正脊
-    M_PILLAR = mat('M_pillar', '#d43a2a', rough=0.5)    # 鮮朱紅柱
-    M_WALL   = mat('M_wall',   '#f0dfae', rough=0.85)   # 淡赭黃牆
-    M_STONE  = mat('M_stone',  '#e8e4d8', rough=0.85)   # 白石台基
-    M_WATER  = mat('M_water',  '#2f8f84', rough=0.1, metal=0.1)   # 青碧池水
-    M_WOOD   = mat('M_wood',   '#8a5a34', rough=0.65)   # 木構斗拱（暖赭）
+    M_PILLAR = mat('M_pillar', '#99452b', rough=0.64)    # 鮮朱紅柱
+    M_WALL   = mat('M_wall',   '#c8934d', rough=0.90)   # 淡赭黃牆
+    M_STONE  = mat('M_stone',  '#a99a7e', rough=0.90)   # 白石台基
+    M_WATER  = mat('M_water',  '#3e7977', rough=0.32, metal=0.1)   # 青碧池水
+    M_WOOD   = mat('M_wood',   '#684529', rough=0.73)   # 木構斗拱（暖赭）
 
 # ============================================================
 # 2. 歇山式屋頂（含飛檐上翹與斗拱）
@@ -461,7 +462,11 @@ def natural_height(x, y):
     ridge = math.exp(-(x * x) / 60.0) * 1.2       # 中軸微隆起（主殿最高）
     noise = (0.4 + 0.3 * math.sin(x * 0.7 + 1.3) * math.cos(y * 0.6 + 2.1)
              + 0.1 * math.sin((x + y) * 0.5))     # 確定性起伏（範圍≈0~0.8）
-    return slope + ridge + noise
+    # A wooded ridge rises behind the last terrace; the forecourt keeps its grade.
+    rear = max(0, min(1, (y-26)/14))
+    shoulder = math.exp(-((x+10)/19)**2)
+    mountain = rear*rear*(3-2*rear)*shoulder*(8.2+2.1*math.sin(x*.31+y*.14))
+    return slope + ridge + noise + mountain
 
 PADS = []
 PATH_TREADS = []
@@ -546,7 +551,22 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     ob = bpy.data.objects.new('terrain', me)
     bpy.context.scene.collection.objects.link(ob)
     to_col(ob, '地形')
-    m_ground = mat('M_ground', '#7aa068', rough=0.9)
+    m_ground = mat('M_ground', '#728057', rough=0.95)
+    # Paint grass in broad blended patches that also survive the GLB export.
+    ink = me.color_attributes.new(name='terrain_ink', type='BYTE_COLOR', domain='POINT')
+    greens = [rgb(color) for color in ('#535f3b','#849053','#9c9367')]
+    for vertex in me.vertices:
+        x,y,_ = vertex.co
+        weight = .5+.24*math.sin(x*.43+y*.16)+.21*math.cos(y*.31-x*.25)
+        low,high = greens[:2] if weight < .65 else greens[1:]
+        t = weight/.65 if weight < .65 else (weight-.65)/.35
+        tone = tuple(a+(b-a)*t for a,b in zip(low,high))
+        ink.data[vertex.index].color = (*tone,1.0)
+    nodes = m_ground.node_tree.nodes
+    painted = nodes.new('ShaderNodeVertexColor')
+    painted.layer_name = ink.name
+    shader = next(node for node in nodes if node.type == 'BSDF_PRINCIPLED')
+    m_ground.node_tree.links.new(painted.outputs['Color'],shader.inputs['Base Color'])
     ob.data.materials.append(m_ground)
     return ob
 
@@ -691,6 +711,8 @@ def build_forecourt(gate,pond_level,maitreya):
     for i in range(23):
         x=14.1+(i%9)*.62
         y=gy+(-1 if i%2 else 1)*(2.8+(i%5)*.39)
+        if any(math.hypot(x-a,y-b) < 1.4 for _,spots,_ in ANCIENT_TREE_PAIRS for a,b in spots):
+            continue
         floor=natural_height(x,y)
         h=1.75+(i%6)*.34
         cyl(f'bamboo_{i}',.047,h,(x,y,floor+h/2),7,bamboo,'植被',rot=(.065,.04,0))
@@ -708,6 +730,173 @@ def build_forecourt(gate,pond_level,maitreya):
         cyl(f'sui_eave_{i}',r*1.19,.18,(tx,ty,z+i*.84+.72),8,M_ROOF,'建築')
     cyl('sui_finial',.16,.71,(tx,ty,z+6.15),10,M_RIDGE,'建築')
 
+# Paired across the local court or approach axis. The final forecourt pair
+# includes the opposite planting position for the unpaired circle in the sketch.
+ANCIENT_TREE_PAIRS = (
+    ('metasequoia', ((-8.4, 19.7), (8.4, 19.7)), 6.9),
+    ('ginkgo', ((-9.0, -6.1), (9.0, -6.1)), 5.3),
+    ('pine', ((17.5, -29.9), (17.5, -22.1)), 4.8),
+    ('metasequoia', ((26.0, -33.4), (26.0, -18.6)), 5.9),
+)
+
+
+class LandscapeMesh:
+    """Batch the branch tubes and irregular foliage volumes into one mesh."""
+    def __init__(self):
+        self.vertices = []
+        self.faces = []
+        self.colors = []
+
+    def rings(self, rings, color):
+        count = len(rings[0])
+        start = len(self.vertices)
+        self.vertices.extend(p for ring in rings for p in ring)
+        self.faces.append(tuple(start + i for i in reversed(range(count))))
+        for row in range(len(rings) - 1):
+            for j in range(count):
+                i = start + row * count + j
+                k = start + row * count + (j + 1) % count
+                self.faces.append((i, k, k + count, i + count))
+        end = start + (len(rings) - 1) * count
+        self.faces.append(tuple(end + i for i in range(count)))
+        self.colors.extend([color] * ((len(rings) - 1) * count + 2))
+
+    def limb(self, a, b, r1, r2, sides=7):
+        a, b = Vector(a), Vector(b)
+        axis = (b - a).normalized()
+        u = axis.cross(Vector((0, 1, 0))).normalized()
+        v = axis.cross(u)
+        directions = [u * math.cos(i * math.tau / sides) + v * math.sin(i * math.tau / sides)
+                      for i in range(sides)]
+        self.rings([[center + direction * radius for direction in directions]
+                    for center, radius in ((a, r1), (b, r2))], 0)
+
+    def foliage(self, center, size, color, rng, sides=8):
+        x, y, z = center
+        rx, ry, rz = size
+        rings = []
+        for height, width in ((-.85, .31), (-.48, .84), (.04, 1), (.56, .78), (.92, .28)):
+            ring = []
+            for i in range(sides):
+                a = i * math.tau / sides
+                wobble = rng.uniform(.81, 1.16)
+                ring.append((x + rx * width * wobble * math.cos(a),
+                             y + ry * width * wobble * math.sin(a),
+                             z + rz * (height + rng.uniform(-.11, .11))))
+            rings.append(ring)
+        self.rings(rings, color)
+
+    def build(self, name, materials, location):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.vertices, [], self.faces)
+        for material in materials:
+            mesh.materials.append(material)
+        for poly, color in zip(mesh.polygons, self.colors):
+            poly.material_index = color
+            poly.use_smooth = True
+        mesh.update()
+        obj = _link(bpy.data.objects.new(name, mesh), None, location)
+        to_col(obj, '植被')
+        return obj
+
+
+def ancient_tree(name, species, x, y, h, materials, rng):
+    tree = LandscapeMesh()
+    # Trunks thicken into visible roots. The pine leans into its broad lateral crown.
+    spread = {'pine': .62, 'ginkgo': .46, 'metasequoia': .34}[species]
+    bent = .12 if species == 'pine' else .035
+    trunk = [(0, 0, -.3), (.026*h, -.035*h, .23*h),
+             (bent*h, -.025*h, .58*h), (.055*h, 0, .94*h)]
+    radius = h * (.071 if species != 'metasequoia' else .064)
+    for step, (r1, r2) in enumerate(((1.14, .78), (.79, .40), (.41, .048))):
+        tree.limb(trunk[step], trunk[step+1], radius*r1, radius*r2, 11)
+    for i in range(6):
+        angle = math.tau*i/6 + rng.uniform(-.17, .17)
+        dx, dy = math.cos(angle), math.sin(angle)
+        tree.limb((0, 0, .075*h), (dx*h*.17, dy*h*.15, -.15), radius*.61, radius*.09)
+
+    levels = 5 if species == 'metasequoia' else 4
+    for level in range(levels):
+        ratio = level/(levels - 1)
+        z = h * (.39 + ratio*.48)
+        radius_at_level = spread*h*((1-.75*ratio) if species == 'metasequoia' else (.72+.18*math.sin(ratio*math.pi)-.40*ratio))
+        branches = 5 if ratio < .8 else 4
+        for branch in range(branches):
+            a = math.tau*(branch/branches + level*.17) + rng.uniform(-.25,.25)
+            reach = radius_at_level*rng.uniform(.76,1.10)
+            ex, ey = reach*math.cos(a), reach*math.sin(a)
+            elbow = (.56*ex, .56*ey, z+.045*h)
+            tip = (ex, ey, z+h*(.075 if species == 'pine' else .125))
+            tree.limb((bent*h*.45, 0, z-.075*h), elbow, radius*(.47-.23*ratio), radius*.18)
+            tree.limb(elbow, tip, radius*.19, radius*.045)
+            for _ in range(4):
+                lx = tip[0]+rng.uniform(-.11,.11)*h
+                ly = tip[1]+rng.uniform(-.11,.11)*h
+                lz = tip[2]+rng.uniform(-.055,.08)*h
+                clump = h*rng.uniform(.11,.18)
+                depth = {'pine': .49, 'ginkgo': .92, 'metasequoia': 1.24}[species]
+                tree.foliage((lx,ly,lz), (clump,clump*.87,clump*depth),
+                             rng.choices((1,2,3,4),(2,5,5,2))[0], rng)
+    for _ in range(5):
+        tree.foliage((rng.uniform(-.11,.11)*h,rng.uniform(-.10,.10)*h,h*rng.uniform(.86,1.0)),
+                     (.145*h,.13*h,.12*h),rng.randint(2,4),rng)
+    return tree.build(name, materials, (x,y,ground_height(x,y)-.065))
+
+
+def planting_clear(x, y, clearance):
+    for cx, cy, width, length, angle, _ in (*PADS, *PATH_TREADS):
+        u, v = footprint(x,y,cx,cy,angle)
+        if abs(u) < width/2 + clearance and abs(v) < length/2 + clearance:
+            return False
+    # Keep outer bridge and the gate's two wall strips legible.
+    return not (abs(x-29)<clearance+1.2 and -40.2-clearance<y<-32.2+clearance)
+
+
+def build_landscape():
+    rng = random.Random(5791)
+    bark = mat('M_tree_bark', '#59452f', rough=.96)
+    palette = {
+        'pine': ('#283e30','#465e35','#667843','#879255'),
+        'ginkgo': ('#766333','#ac8436','#d0a647','#e8bf60'),
+        'metasequoia': ('#464931','#697148','#88944d','#aaa45c'),
+        'understory': ('#324833','#4e633e','#69814d','#93a061'),
+    }
+    colors = {key: [bark]+[mat(f'M_{key}_{i}', color, rough=.94)
+                            for i,color in enumerate(values)]
+              for key,values in palette.items()}
+    roots = []
+    for pair, (species, spots, height) in enumerate(ANCIENT_TREE_PAIRS, 1):
+        for side, (x,y) in enumerate(spots,1):
+            ancient_tree(f'ancient_{species}_{pair}_{side}',species,x,y,
+                         height*(1 if side == 1 else .96),colors[species],rng)
+            roots.append((x,y))
+
+    # Group lighter vegetation by zones. Each zone can be culled as one mesh.
+    for zone, (x0,x1,y0,y1) in enumerate((
+        (-33,-12,-34,13), (-33,34,20,43), (25,34,-26,24),
+        (-12,25,-34,21), (-32,31,-44,-38),
+    )):
+        understory = LandscapeMesh()
+        for _ in range(198):
+            x,y = rng.uniform(x0,x1),rng.uniform(y0,y1)
+            if not planting_clear(x,y,1.12) or any(math.hypot(x-a,y-b)<2.25 for a,b in roots):
+                continue
+            if abs(y - (-36+math.sin(x*.11)*.85)) < 2.3:
+                continue
+            if 20.8<x<23.1 and -34<y<-18:
+                continue
+            height = rng.uniform(.44,2.7 if zone in (0,1,2) else 1.75)
+            z = ground_height(x,y)-.1
+            width = rng.uniform(.52,.91)*height
+            understory.limb((x,y,z), (x+.11*height,y,z+.73*height), .085*height, .03*height, 5)
+            for _ in range(4):
+                dx,dy = rng.uniform(-.56,.56)*width,rng.uniform(-.56,.56)*width
+                factor = rng.uniform(.46,.82)
+                understory.foliage((x+dx,y+dy,z+height*rng.uniform(.53,.92)),
+                                  (width*factor,width*factor,height*.36),rng.randint(1,4),rng,6)
+        understory.build(f'woodland_{zone+1}', colors['understory'], (0,0,0))
+
+
 # ============================================================
 # 6. 主場景（國清寺五軸，山門朝東，其餘院落依山錯落）
 # ============================================================
@@ -719,9 +908,9 @@ def build_scene():
     PATH_TREADS.clear()
     sky(strength=1.0)
     # 主光：偏南向照射正面（正面圖不再背光全黑）
-    sun('sun', rot_deg=(50, 0, -40), power=3.5)
+    sun('sun', rot_deg=(50, 0, -40), power=3.15, angle=.09, color=(1,.86,.67))
     # 補光：從南側（相機方向）柔和補亮建築正面與柱樑
-    sun('fill', rot_deg=(65, 0, 170), power=1.6, angle=0.1, color=(1, 1, 1))
+    sun('fill', rot_deg=(65, 0, 170), power=1.6, angle=0.1, color=(.83,.89,1))
 
     # 建築落腳：以地形取樣高度為 g 原點（台基底面貼地）。
     # 延續原五軸佈局與各殿位置，各臺基隨坡重新找平。
@@ -776,7 +965,9 @@ def build_scene():
         (4.5,-4.2,ground_height(4.5,-4.2)+.13),(4.6,.1,ground_height(4.6,.1)+.15),
         (hx,hy-6.0,hz-.42),(hx,hy-3.26,hz+.60)
     ],1.85)
-    return build_terrain()
+    terrain = build_terrain()
+    build_landscape()
+    return terrain
 
 # ============================================================
 # 7. 渲染 + 導出

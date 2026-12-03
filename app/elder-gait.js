@@ -16,6 +16,7 @@ export class ElderGait {
     // 地形高度回調：groundHeight(x, z) -> y。預設平地（返回 0），
     // 有真 3D 石徑時由外部注入 pathGroundY，讓腳底貼到橋/台階高度。
     this.groundHeight = () => 0;
+    this.sampleFootGround = false;
     this.legs = ['L', 'R'].map(side => {
       const thigh = model.getObjectByName('ElderThigh' + side);
       const shin = model.getObjectByName('ElderShin' + side);
@@ -46,9 +47,11 @@ export class ElderGait {
   }
 
   ankleAt(leg, position, yaw, lead = 0) {
-    return leg.restAnkle.clone().multiplyScalar(this.model.scale.x)
+    const ankle = leg.restAnkle.clone().multiplyScalar(this.model.scale.x)
       .add(this.model.position).applyAxisAngle(UP, yaw).add(position)
       .add(new THREE.Vector3(Math.sin(yaw) * lead, 0, Math.cos(yaw) * lead));
+    if (this.sampleFootGround) ankle.y += this.groundAt(ankle) - position.y;
+    return ankle;
   }
 
   resetStance() {

@@ -1,0 +1,244 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { ElderGait } from './elder-gait.js';
+
+const canvas = document.querySelector('canvas');
+const status = document.getElementById('status');
+const overview = document.getElementById('overview');
+const walk = document.getElementById('walk');
+const speed = document.getElementById('speed');
+
+async function start() {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#bbbfa9');
+  const camera = new THREE.PerspectiveCamera(43, 1, .12, 320);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI * .49;
+  controls.minDistance = 2;
+  controls.maxDistance = 235;
+
+  const fill = new THREE.HemisphereLight(0xf7e4c3, 0x66523e, 2.25);
+  const sun = new THREE.DirectionalLight(0xffe2bb, 2.3);
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 40 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = .032;
+  scene.add(fill, sun, sun.target);
+  sun.position.set(-30, 40, 30);
+
+  const loader = new GLTFLoader();
+  const { scene: temple } = await loader.loadAsync('../out_temple/temple.glb');
+  scene.add(temple);
+  temple.updateMatrixWorld(true);
+  for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
+
+  const local = new THREE.Vector3();
+  const worldCenter = obj => obj.getWorldPosition(new THREE.Vector3());
+  const segment = prefix => {
+    const entries = [];
+    temple.traverse(obj => {
+      if (obj.isMesh && new RegExp('^'+prefix+'_(\\d+)$').test(obj.name)) entries.push(obj);
+    });
+    return entries.sort((a,b) => Number(a.name.split('_').at(-1)) - Number(b.name.split('_').at(-1)));
+  };
+  const [bridge, outer, inner, pond, hall] = [
+    'fenggan_deck', 'approach_outer', 'approach_inner', 'pond_side_path', 'main_hall_approach'
+  ].map(segment);
+  const gate = temple.getObjectByName('gate_base');
+  const mainBase = temple.getObjectByName('main_hall_base');
+  const terrain = temple.getObjectByName('terrain');
+  const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall, mainBase];
+  if (!terrain || casting.some(obj => !obj) || [bridge,outer,inner,pond,hall].some(list => !list.length)) {
+    throw new Error('全寺模型缺少石徑、橋面或臺階');
+  }
+  const floors = casting.map(obj => {
+    obj.receiveShadow = true;
+    return { obj, bounds: new THREE.Box3().setFromObject(obj) };
+  });
+  terrain.receiveShadow = true;
+  const ray = new THREE.Raycaster();
+  ray.ray.direction.set(0, -1, 0);
+  function heightAt(x, z) {
+    ray.ray.origin.set(x, 40, z);
+    const candidates = floors.filter(({bounds: b}) => x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z);
+    return ray.intersectObjects(candidates.map(({obj}) => obj), false)[0]?.point.y
+      ?? ray.intersectObject(terrain, false)[0]?.point.y
+      ?? 0;
+  }
+  const pondCenters = pond.map(worldCenter);
+  const closestStation = point => {
+    let nearest = 0;
+    for (let i = 1; i < pondCenters.length; i++) {
+      if (pondCenters[i].distanceToSquared(point) < pondCenters[nearest].distanceToSquared(point)) nearest = i;
+    }
+    return nearest;
+  };
+  const startPond = closestStation(worldCenter(inner.at(-1)));
+  const endPond = closestStation(worldCenter(hall[0]));
+  const route = [
+    ...bridge.map(worldCenter), ...outer.map(worldCenter), worldCenter(gate),
+    ...inner.map(worldCenter), ...pondCenters.slice(startPond, endPond + 1), ...hall.map(worldCenter)
+  ];
+  // Adjacent tread centres describe the real path. Keep only direction changes
+  // so short treads do not artificially slow the existing distance-based gait.
+  const waypoints = route.filter((point, index) => {
+    if (index === 0 || index === route.length - 1) return true;
+    const before = route[index-1], after = route[index+1];
+    const ax = point.x-before.x, az = point.z-before.z;
+    const bx = after.x-point.x, bz = after.z-point.z;
+    return Math.abs(Math.atan2(ax*bz-az*bx, ax*bx+az*bz)) > .08;
+  });
+
+  const root = new THREE.Group();
+  scene.add(root);
+  function fitOverview() {
+    controls.target.set(4, 5, 5);
+    if (camera.aspect < .85) camera.position.set(115, 125, 160);
+    else camera.position.set(62, 73, 93);
+    controls.update();
+  }
+
+  let gait, following = false, phase = 'ready', resetFollow = true;
+  const frameOffset = new THREE.Vector3();
+  const alternate = new THREE.Vector3();
+  const lastCameraCheck = new THREE.Vector3(Infinity, 0, 0);
+  const cameraRay = new THREE.Raycaster();
+  const obstacles = [];
+  temple.traverse(obj => {
+    if (obj.isMesh && /^(ancient_|woodland_|gate_(pier|col)|approach_wall_|fenggan_rail_)/.test(obj.name)) {
+      obstacles.push({ obj, bounds: new THREE.Box3().setFromObject(obj) });
+    }
+  });
+  let shoulder = -1, cameraDistance = 4.85, lastHeading = 0;
+  function cameraClearance(target, destination) {
+    cameraRay.ray.origin.copy(target);
+    cameraRay.ray.direction.subVectors(destination, target).normalize();
+    cameraRay.far = destination.distanceTo(target);
+    const nearby = obstacles.filter(({bounds}) => cameraRay.ray.intersectsBox(bounds));
+    const hits = cameraRay.intersectObjects(nearby.map(({obj}) => obj), false);
+    return hits.length ? hits[0].distance : cameraRay.far;
+  }
+  function shoulderView(out, yaw, side) {
+    return out.set(Math.sin(yaw+side*1.09)*4.4, 2.02, Math.cos(yaw+side*1.09)*4.4).add(local);
+  }
+  function follow(delta) {
+    const yaw = root.rotation.y;
+    local.set(root.position.x, root.position.y + 1.08, root.position.z);
+    if (resetFollow || local.distanceToSquared(lastCameraCheck) > .3**2 || Math.abs(yaw-lastHeading) > .23) {
+      shoulderView(frameOffset, yaw, shoulder);
+      cameraDistance = cameraClearance(local, frameOffset);
+      if (cameraDistance < 4.15) {
+        const oppositeClearance = cameraClearance(local, shoulderView(alternate, yaw, -shoulder));
+        if (oppositeClearance > cameraDistance+.55) {
+          shoulder *= -1;
+          cameraDistance = oppositeClearance;
+        }
+      }
+      lastCameraCheck.copy(local);
+      lastHeading = yaw;
+    }
+    shoulderView(frameOffset, yaw, shoulder);
+    frameOffset.sub(local).setLength(Math.max(1.15, cameraDistance-.26)).add(local);
+    const blend = resetFollow ? 1 : 1 - Math.exp(-4 * delta);
+    camera.position.lerp(frameOffset, blend);
+    controls.target.lerp(local, blend);
+    sun.target.position.copy(root.position);
+    sun.position.copy(root.position).add(new THREE.Vector3(-8, 17, 10));
+    resetFollow = false;
+  }
+
+  const applySize = () => {
+    camera.aspect = canvas.clientWidth / canvas.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    if (!following) fitOverview();
+  };
+  window.addEventListener('resize', applySize);
+  applySize();
+  overview.disabled = false;
+  overview.onclick = () => { following = false; controls.enabled = true; fitOverview(); };
+  status.hidden = true;
+
+  let time = performance.now();
+  renderer.setAnimationLoop(now => {
+    const delta = Math.min(.05, (now-time)/1000);
+    time = now;
+    gait?.update(delta);
+    if (phase === 'pausing' && !gait.busy) {
+      phase = 'paused';
+      walk.textContent = '繼續步行';
+      walk.disabled = false;
+    }
+    if (phase === 'walking' && !gait.busy) {
+      phase = 'done';
+      walk.textContent = '重走石徑';
+    }
+    if (following) follow(delta);
+    controls.update();
+    renderer.render(scene, camera);
+  });
+
+  try {
+    const { scene: elder } = await loader.loadAsync('../characters/elder/3d/elder.glb');
+    const bounds = new THREE.Box3().setFromObject(elder);
+    elder.scale.setScalar(1.68 / (bounds.max.y-bounds.min.y));
+    elder.position.y = -bounds.min.y * elder.scale.y;
+    elder.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
+    root.add(elder);
+    root.visible = false;
+    gait = new ElderGait(root, elder);
+    gait.groundHeight = heightAt;
+    gait.sampleFootGround = true;
+    walk.disabled = false;
+    speed.disabled = false;
+    speed.onclick = () => {
+      const slow = gait.rate === 1;
+      gait.rate = slow ? .5 : 1;
+      speed.textContent = slow ? '恢復原速' : '慢放 ½';
+      speed.setAttribute('aria-pressed', String(slow));
+    };
+    walk.onclick = () => {
+      if (phase === 'walking') {
+        gait.halt();
+        phase = 'pausing';
+        walk.disabled = true;
+        return;
+      }
+      if (phase === 'paused') {
+        if (!gait.resume()) { phase = 'done'; walk.textContent = '重走石徑'; return; }
+      } else {
+        root.position.copy(waypoints[0]);
+        root.position.y = heightAt(root.position.x, root.position.z);
+        const direction = waypoints[1].clone().sub(waypoints[0]);
+        root.rotation.y = Math.atan2(direction.x, direction.z);
+        gait.resetStance();
+        gait.walk(waypoints);
+      }
+      root.visible = true;
+      phase = 'walking';
+      walk.textContent = '停留';
+      following = resetFollow = true;
+      controls.enabled = false;
+      sun.castShadow = true;
+    };
+  } catch (error) {
+    status.hidden = false;
+    status.textContent = '全寺可遊覽，老和尚載入失敗。';
+    console.error(error);
+  }
+}
+
+start().catch(error => {
+  status.hidden = false;
+  status.textContent = '全寺模型載入失敗，請從本機伺服器開啟專案。';
+  console.error(error);
+});

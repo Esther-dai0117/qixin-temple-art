@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="../maps/plaque.png">
+<title>棲心聖境｜全寺 3D</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #f7ead2; background: #283428; font: 16px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100dvh; touch-action: none; }
+  header, nav, #status { position: fixed; z-index: 1; }
+  header { top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  nav { bottom: calc(14px + env(safe-area-inset-bottom)); left: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  button, a, strong, #status { border: 1px solid #c6a871; padding: 9px 13px; border-radius: 6px; background: #302b22eb; color: inherit; }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  a { text-decoration: none; }
+  #status { top: 64px; left: 14px; max-width: calc(100% - 28px); }
+</style>
+<script type="importmap">
+{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/","three/utils/":"./lib/utils/"}}
+</script>
+</head>
+<body>
+<canvas aria-label="棲心聖境三維全寺，可拖曳旋轉"></canvas>
+<header><strong>棲心聖境</strong><a href="./index.html">返回行持樣段</a></header>
+<p id="status" role="status">載入全寺 3D 場景…</p>
+<nav aria-label="遊覽控制">
+  <button id="overview" disabled>全寺鳥瞰</button>
+  <button id="walk" disabled>從石橋步行</button>
+  <button id="speed" disabled aria-pressed="false">慢放 ½</button>
+</nav>
+<script type="module" src="./landscape.js"></script>
+</body>
+</html>
