@@ -5,7 +5,7 @@
 ## 目錄說明
 
 - `index.html` — 老和尚與行持樣段入口
-- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速
+- `landscape.html` — 全寺古樹與石徑樣段，從石橋步行至大雄寶殿前，支援停留、繼續與半速。點殿前香爐或「殿前點香」，空爐一次插上三炷香
 - `lib/` — 本地化的 Three.js 及擴展庫（離線可用）
 - `../characters/elder/3d/elder.glb` — 老和尚 3D 模型（由 2D 立繪 elder.png 圖生 3D 生成）
 

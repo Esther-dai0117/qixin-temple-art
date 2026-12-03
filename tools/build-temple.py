@@ -375,7 +375,7 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                 material=M_WALL, col_name=col_name, parent=g)
         box(name + '_lintel', (opening + .25, d + .12, .32),
             (0, 0, z + h_wall - .16), material=M_WOOD, col_name=col_name, parent=g)
-        mount_plaque(g, d/2 + .12, z + h_wall - .15, col_name)
+        mount_plaque(g, d/2 + .12, z + h_wall - .27, col_name)
     else:
         box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
             material=M_WALL, col_name=col_name, parent=g)
@@ -506,8 +506,6 @@ def grade_pad(name,x,y,w,d,angle=0):
     return level
 
 def mount_plaque(parent,y,z,layer):
-    box('qixin_plaque_stone',(2.52,.11,.61),(0,y,z),
-        material=M_STONE,col_name=layer,parent=parent)
     path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','maps','plaque.png')
     img=bpy.data.images.load(path,check_existing=True)
     img.pack()
@@ -522,18 +520,38 @@ def mount_plaque(parent,y,z,layer):
         m.surface_render_method='DITHERED'
     elif hasattr(m,'blend_method'):
         m.blend_method='BLEND'
-    w=2.27
-    h=w*img.size[1]/img.size[0]
-    me=bpy.data.meshes.new('qixin_plaque_calligraphy')
-    me.from_pydata([(-w/2,0,-h/2),(w/2,0,-h/2),(w/2,0,h/2),(-w/2,0,h/2)],[],[(3,2,1,0)])
-    me.update()
-    uv=me.uv_layers.new()
-    uv_coords=((1,0),(0,0),(0,1),(1,1))
-    for loop in me.loops:
-        uv.data[loop.index].uv=uv_coords[loop.vertex_index]
-    ob=_link(bpy.data.objects.new('qixin_plaque_calligraphy',me),parent,(0,y+.061,z))
-    ob.data.materials.append(m)
-    to_col(ob,layer)
+    w = 2.27
+    h = w * img.size[1] / img.size[0]
+    # The approved brush artwork reads right-to-left. Reorder the four UV
+    # strips for a left-to-right reading while preserving every brush stroke.
+    source_u = [x / img.size[0] for x in (0, 514, 985, 1511, img.size[0])]
+    for side in (1, -1):
+        suffix = '' if side == 1 else '_inside'
+        box('qixin_plaque_stone' + suffix, (2.52,.11,.61), (0,side*y,z),
+            material=M_STONE,col_name=layer,parent=parent)
+        verts, faces, coords = [], [], []
+        cursor = -w / 2
+        # A viewer facing the outer +Y surface has local -X as screen right.
+        for glyph in reversed(range(4)):
+            u0,u1 = source_u[glyph:glyph+2]
+            next_cursor = cursor + w * (u1-u0)
+            left,right = -side*cursor,-side*next_cursor
+            n = len(verts)
+            verts.extend(((left,0,-h/2),(right,0,-h/2),(right,0,h/2),(left,0,h/2)))
+            faces.append(tuple(range(n,n+4)))
+            coords.extend(((u0,0),(u1,0),(u1,1),(u0,1)))
+            cursor = next_cursor
+        name = 'qixin_plaque_calligraphy' + suffix
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(verts, [], faces)
+        mesh.update()
+        uv = mesh.uv_layers.new()
+        for loop in mesh.loops:
+            uv.data[loop.index].uv = coords[loop.vertex_index]
+        ob = _link(bpy.data.objects.new(name,mesh),parent,(0,side*(y+.061),z))
+        ob.data.materials.append(m)
+        to_col(ob,layer)
+
 
 def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     """起伏山勢地面：北側（後方）高、南側（山門）低，中軸兩側緩坡。"""
@@ -859,7 +877,9 @@ def build_landscape():
         'pine': ('#283e30','#465e35','#667843','#879255'),
         'ginkgo': ('#766333','#ac8436','#d0a647','#e8bf60'),
         'metasequoia': ('#464931','#697148','#88944d','#aaa45c'),
-        'understory': ('#324833','#4e633e','#69814d','#93a061'),
+        'understory': ('#334431','#536442','#71844c','#88945b',
+                        '#696039','#977335','#b58a3e','#d1a653',
+                        '#694731','#905035','#ad6539','#bd824d'),
     }
     colors = {key: [bark]+[mat(f'M_{key}_{i}', color, rough=.94)
                             for i,color in enumerate(values)]
@@ -885,6 +905,9 @@ def build_landscape():
                 continue
             if 20.8<x<23.1 and -34<y<-18:
                 continue
+            patch = .5 + .21*math.sin(x*.27+y*.23) + .16*math.cos(x*.43-y*.18)
+            blush = patch + rng.uniform(-.24,.24)
+            leaf_family = 0 if blush < .45 else (4 if blush < .66 else 8)
             height = rng.uniform(.44,2.7 if zone in (0,1,2) else 1.75)
             z = ground_height(x,y)-.1
             width = rng.uniform(.52,.91)*height
@@ -893,8 +916,68 @@ def build_landscape():
                 dx,dy = rng.uniform(-.56,.56)*width,rng.uniform(-.56,.56)*width
                 factor = rng.uniform(.46,.82)
                 understory.foliage((x+dx,y+dy,z+height*rng.uniform(.53,.92)),
-                                  (width*factor,width*factor,height*.36),rng.randint(1,4),rng,6)
+                                  (width*factor,width*factor,height*.36),leaf_family+rng.randint(1,4),rng,6)
         understory.build(f'woodland_{zone+1}', colors['understory'], (0,0,0))
+
+
+def censer_revolve(name, profile, parent, location, material, sides=48, rotation=(0,0,0)):
+    verts = [(r*math.cos(i*math.tau/sides), r*math.sin(i*math.tau/sides), z)
+             for r,z in profile for i in range(sides)]
+    faces = []
+    for row in range(len(profile)-1):
+        for i in range(sides):
+            a = row*sides+i
+            b = row*sides+(i+1)%sides
+            faces.append((a,b,b+sides,a+sides))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = _link(bpy.data.objects.new(name, mesh), parent, location, rotation)
+    obj.data.materials.append(material)
+    for face in obj.data.polygons:
+        face.use_smooth = True
+    to_col(obj, '殿前')
+    return obj
+
+
+def build_censer():
+    x,y=2.85,2.24
+    base=ground_height(x,y)
+    box('censer_court_stone',(1.80,1.66,.24),(x,y,base-.035),material=M_STONE,col_name='殿前')
+    PADS.append((x,y,1.88,1.72,0,base-.08))
+    g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,base+.085))
+    to_col(g,'殿前')
+    bronze=mat('M_censer_bronze','#829280',rough=.64,metal=.08)
+    dark=mat('M_censer_patina','#5d7568',rough=.69,metal=.08)
+    gilt=mat('M_censer_gilt','#bc9660',rough=.54,metal=.08)
+    ash=mat('M_censer_ash','#d0c6ae',rough=.98)
+    censer_revolve('censer_belly',(
+        (.18,.25),(.27,.32),(.42,.39),(.53,.50),(.56,.62),(.54,.72),(.48,.82),
+        (.45,.88),(.49,.94),(.50,.97),(.44,.97),(.41,.92),(.41,.81),(.34,.73)
+    ),g,(0,0,0),bronze)
+    censer_revolve('censer_rim',((.48,.91),(.51,.94),(.514,.965),(.50,.985),
+        (.439,.985),(.427,.965),(.431,.94)),g,(0,0,0),gilt)
+    censer_revolve('censer_ornament_band',((.537,.682),(.557,.692),(.553,.756),(.53,.767)),
+        g,(0,0,0),dark)
+    cyl('censer_ash',.412,.048,(0,0,.843),48,ash,'殿前',parent=g)
+    censer_revolve('censer_lotus_base',((.53,0),(.59,.055),(.56,.12),(.51,.147),(.44,.16)),
+        g,(0,0,0),dark)
+    for i in range(3):
+        a = i*math.tau/3
+        cone(f'censer_foot_{i}',.11,.082,.30,(.35*math.cos(a),.35*math.sin(a),.19),
+             12,dark,'殿前',parent=g)
+        cyl(f'censer_toe_{i}',.121,.08,(.395*math.cos(a),.395*math.sin(a),.12),
+            12,bronze,'殿前',parent=g)
+    for i in range(12):
+        a = i*math.tau/12
+        cone(f'censer_lotus_petal_{i}',.066,.018,.18,(.50*math.cos(a),.50*math.sin(a),.15),
+             8,gilt,'殿前',parent=g)
+    ring = tuple((.145+.029*math.cos(i*math.tau/12),.029*math.sin(i*math.tau/12)) for i in range(13))
+    for side in (-1,1):
+        censer_revolve(f'censer_scroll_{side}',ring,g,(side*.53,0,.866),bronze,32,
+                       rotation=(math.pi/2,0,0))
+        box(f'censer_ear_joint_{side}',(.15,.085,.16),(side*.495,0,.78),
+            material=dark,col_name='殿前',parent=g)
 
 
 # ============================================================
@@ -965,6 +1048,7 @@ def build_scene():
         (4.5,-4.2,ground_height(4.5,-4.2)+.13),(4.6,.1,ground_height(4.6,.1)+.15),
         (hx,hy-6.0,hz-.42),(hx,hy-3.26,hz+.60)
     ],1.85)
+    build_censer()
     terrain = build_terrain()
     build_landscape()
     return terrain
@@ -992,8 +1076,8 @@ def render_and_export(out_dir):
     blend_path = os.path.join(out_dir, 'temple.blend')
     views = (
         ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
-        ('gate', (35.5, -33.3, 6.2), (22, -26, 3.55), 44),
-        ('main_hall', (6.8, -9, 15), (0, 6, 11.45), 29),
+        ('gate', (35.5, -33.3, 5.15), (22, -26, 3.4), 41),
+        ('main_hall', (6.8, -9, 15), (0, 5.5, 11.15), 27),
     )
     outs = []
     for view, eye, target, lens in views:

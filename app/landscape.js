@@ -8,6 +8,7 @@ const status = document.getElementById('status');
 const overview = document.getElementById('overview');
 const walk = document.getElementById('walk');
 const speed = document.getElementById('speed');
+const incense = document.getElementById('incense');
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -56,6 +57,8 @@ async function start() {
   const gate = temple.getObjectByName('gate_base');
   const mainBase = temple.getObjectByName('main_hall_base');
   const terrain = temple.getObjectByName('terrain');
+  const censer = temple.getObjectByName('main_hall_censer');
+  const ash = temple.getObjectByName('censer_ash');
   const casting = [...bridge, ...outer, gate, ...inner, ...pond, ...hall, mainBase];
   if (!terrain || casting.some(obj => !obj) || [bridge,outer,inner,pond,hall].some(list => !list.length)) {
     throw new Error('全寺模型缺少石徑、橋面或臺階');
@@ -108,6 +111,7 @@ async function start() {
   }
 
   let gait, following = false, phase = 'ready', resetFollow = true;
+  let view = 'overview';
   const frameOffset = new THREE.Vector3();
   const alternate = new THREE.Vector3();
   const feet = new THREE.Vector3();
@@ -168,12 +172,68 @@ async function start() {
     camera.aspect = canvas.clientWidth / canvas.clientHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    if (!following) fitOverview();
+    if (view === 'overview') fitOverview();
   };
   window.addEventListener('resize', applySize);
   applySize();
   overview.disabled = false;
-  overview.onclick = () => { following = false; controls.enabled = true; fitOverview(); };
+  overview.onclick = () => {
+    following = false;
+    view = 'overview';
+    controls.enabled = true;
+    fitOverview();
+  };
+  if (censer && ash) {
+    const ashes = new THREE.Box3().setFromObject(ash);
+    const sticks = new THREE.Group();
+    sticks.name = '三炷香';
+    const height = .64;
+    const shaft = new THREE.CylinderGeometry(.013,.014,height,10);
+    const tip = new THREE.SphereGeometry(.021,8,6);
+    const incenseColor = new THREE.MeshStandardMaterial({color:0x8e3f2d,roughness:.81});
+    const emberColor = new THREE.MeshBasicMaterial({color:0xdb5a2f});
+    const ashTop = ashes.getCenter(new THREE.Vector3());
+    ashTop.y = ashes.max.y;
+    const top = censer.worldToLocal(ashTop).y;
+    for (const index of [-1,0,1]) {
+      const stick = new THREE.Group();
+      stick.position.set(index*.116,top-.011,0);
+      stick.rotation.z = -index*.10;
+      const stem = new THREE.Mesh(shaft,incenseColor);
+      const ember = new THREE.Mesh(tip,emberColor);
+      stem.position.y = height/2;
+      ember.position.y = height;
+      stick.add(stem,ember);
+      sticks.add(stick);
+    }
+    const center = censer.getWorldPosition(new THREE.Vector3());
+    const selection = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const down = new THREE.Vector2();
+    function lightIncense() {
+      if (sticks.parent === null) {
+        censer.add(sticks);
+        incense.textContent = '已點三炷香';
+        incense.setAttribute('aria-pressed','true');
+      }
+      following = false;
+      view = 'incense';
+      controls.enabled = true;
+      controls.target.copy(center).add(new THREE.Vector3(0,.76,0));
+      camera.position.copy(center).add(new THREE.Vector3(2.3,1.85,3.75));
+      controls.update();
+    }
+    incense.disabled = false;
+    incense.onclick = lightIncense;
+    canvas.addEventListener('pointerdown', event => down.set(event.clientX,event.clientY));
+    canvas.addEventListener('pointerup', event => {
+      if (!event.isPrimary || Math.hypot(event.clientX-down.x,event.clientY-down.y)>7) return;
+      const bounds = canvas.getBoundingClientRect();
+      pointer.set(2*(event.clientX-bounds.left)/bounds.width-1,1-2*(event.clientY-bounds.top)/bounds.height);
+      selection.setFromCamera(pointer,camera);
+      if (selection.intersectObject(censer,true).length) lightIncense();
+    });
+  }
   status.hidden = true;
 
   let time = performance.now();
@@ -235,6 +295,7 @@ async function start() {
       phase = 'walking';
       walk.textContent = '停留';
       following = resetFollow = true;
+      view = 'walk';
       controls.enabled = false;
       sun.castShadow = true;
     };
