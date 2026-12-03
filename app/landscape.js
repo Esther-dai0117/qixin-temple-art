@@ -241,6 +241,65 @@ async function start() {
   // ============================================================
   const BODHI_STORE = 'qixin-temple-offline-v1';
   const BODHI_MAX_LEAVES = 90;
+  // ============================================================
+  // 行持記錄層（#23）：沿用 offline 版 key「qixin-temple-offline-v1」的
+  // {version:1, avatar, actions, lamps, sound} 結構，兩版共享同一份紀錄。
+  // 每次有效完成行持 push 一筆 {id, kind, time, ...detail}，小菩提樹隨之成長。
+  // kind 對齊 offline 版：incense(上香)/join(合十)/bow(跪拜)/meditation(靜坐)/
+  // wish(許願)/bell(撞鐘)/reading(讀經)/lamp(留燈)。
+  // ============================================================
+  let recordState = null;   // 記憶體快取，null 表示尚未讀取（讀取失敗則永為 null）
+  function readRecord() {
+    if (recordState) return recordState;
+    try {
+      const stored = localStorage.getItem(BODHI_STORE);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.version === 1 && Array.isArray(parsed.actions) && Array.isArray(parsed.lamps)) {
+          recordState = parsed;
+        }
+      }
+    } catch { /* 忽略解析失敗，按空記錄處理 */ }
+    if (!recordState) recordState = { version: 1, avatar: null, actions: [], lamps: [], sound: true };
+    return recordState;
+  }
+  // 寫入一筆行持，成功返回 true；同時寫回 storage 並觸發小菩提樹重建。
+  function appendAction(kind, detail = {}) {
+    if (!recordState) readRecord();
+    const time = Date.now();
+    const id = (globalThis.crypto?.randomUUID?.() || time + '-' + Math.random().toString(36).slice(2));
+    const next = {
+      ...recordState,
+      actions: [...recordState.actions, { id, kind, time, ...detail }],
+    };
+    try {
+      localStorage.setItem(BODHI_STORE, JSON.stringify(next));
+      recordState = next;
+      rebuildBodhi(recordState.actions.length);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // 許願 / 留燈共用：留燈時同時追加 lamps 陣列（offline 版追思規則）。
+  function appendLamp(note = '') {
+    if (!recordState) readRecord();
+    const time = Date.now();
+    const id = (globalThis.crypto?.randomUUID?.() || time + '-' + Math.random().toString(36).slice(2));
+    const next = {
+      ...recordState,
+      actions: [...recordState.actions, { id, kind: 'lamp', time }],
+      lamps: [...recordState.lamps, { id, time, note }],
+    };
+    try {
+      localStorage.setItem(BODHI_STORE, JSON.stringify(next));
+      recordState = next;
+      rebuildBodhi(recordState.actions.length);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const bodhiGroup = new THREE.Group();
   bodhiGroup.name = '小菩提樹';
   scene.add(bodhiGroup);
@@ -263,14 +322,8 @@ async function start() {
   const bodhiBranches = []; // 分枝網格
 
   function readBodhiCount() {
-    try {
-      const stored = localStorage.getItem(BODHI_STORE);
-      if (!stored) return 0;
-      const parsed = JSON.parse(stored);
-      return Array.isArray(parsed?.actions) ? parsed.actions.length : 0;
-    } catch {
-      return 0;
-    }
+    const record = readRecord();
+    return record ? record.actions.length : 0;
   }
 
   function rebuildBodhi(count) {
@@ -323,7 +376,10 @@ async function start() {
 
   rebuildBodhi(readBodhiCount());
   window.addEventListener('storage', event => {
-    if (event.key === BODHI_STORE) rebuildBodhi(readBodhiCount());
+    if (event.key === BODHI_STORE) {
+      recordState = null;   // 讓下次 readRecord() 重新讀取 storage，避免記憶體快取過期
+      rebuildBodhi(readBodhiCount());
+    }
   });
 
   const pondCenters = pond.map(worldCenter);
@@ -399,10 +455,13 @@ async function start() {
   const ritualButtons = ['palms', 'kneel', 'sit'].map(id => document.getElementById(id));
   let ritualRequest = 0;
   let ritualPose;
+  // 本次進入行持視圖已完成的姿勢（防連點重複計數，對齊 offline 版 waitForRitual 防連點）
+  const ritualDone = new Set();
 
   function leaveRitual() {
     ritualRequest++;
     ritualPose = undefined;
+    ritualDone.clear();
     localRitual.stage.visible = false;
     temple.visible = true;
     scene.background.set('#bbbfa9');
@@ -535,6 +594,11 @@ async function start() {
         censer.add(sticks);
         incense.textContent = '已點三炷香';
         incense.setAttribute('aria-pressed','true');
+        // 上香完成記一筆（#23）：三炷點燃後才計入，重複點不再計（sticks 已掛上）
+        if (appendAction('incense')) {
+          status.hidden = false;
+          status.textContent = '上香圓滿，小菩提樹添了一片葉。';
+        }
       }
       following = false;
       view = 'incense';
@@ -656,7 +720,7 @@ async function start() {
   }
 
   async function showRitual(pose, waiting = false, keepCamera = false) {
-    if (currentRole === 'elder' || gait.busy) return;
+    if (currentRole === 'elder' || !gait || gait.busy) return;
     const request = ++ritualRequest;
     const suffix = waiting ? '' : '-' + pose;
     const url = '../characters/laypeople/3d/' + currentRole + suffix + '.glb';
@@ -684,6 +748,21 @@ async function start() {
       mat.hidden = pose !== 'kneel';
       kneelConfirm.hidden = !waiting;
       ritualAngle.hidden = pose === 'sit';
+      // 完成型姿勢寫入行持記錄（#23），防同一姿勢連點重複計入：
+      // 合十=join、跪拜(跪上拜墊)=bow(帶拜墊)、盤坐=meditation。
+      // 站墊後等待(waiting=true)不計，須確認跪上才計。
+      if (!waiting && !ritualDone.has(pose)) {
+        ritualDone.add(pose);
+        let kind = null, detail = {};
+        if (pose === 'palms') kind = 'join';
+        else if (pose === 'kneel') { kind = 'bow'; detail = { mat: Number(mat.value) + 1 }; }
+        else if (pose === 'sit') kind = 'meditation';
+        if (kind && appendAction(kind, detail)) {
+          status.hidden = false;
+          const name = pose === 'palms' ? '合十' : pose === 'kneel' ? '跪拜' : '靜坐';
+          status.textContent = `${name}圓滿，小菩提樹添了一片葉。`;
+        }
+      }
       controls.enabled = true;
       if (!keepCamera) {
         ritualAngle.setAttribute('aria-pressed','false');
