@@ -501,7 +501,7 @@ async function start() {
   let guidedDestination = null;
   let lastStop = 'gate';
   let view = 'overview';
-  const localRitual = createLayRitual();
+  const localRitual = createLayRitual(temple.getObjectByName('main_hall_shrine'));
   localRitual.stage.visible = false;
   scene.add(localRitual.stage);
   const ritualModels = new Map();
@@ -537,7 +537,7 @@ async function start() {
   const cameraRay = new THREE.Raycaster();
   const obstacles = [];
   temple.traverse(obj => {
-    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
+    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|gate_leaf_board_|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
       obstacles.push({ obj, bounds: new THREE.Box3().setFromObject(obj) });
     }
   });

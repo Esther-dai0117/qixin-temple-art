@@ -231,10 +231,11 @@ def make_materials():
 # ============================================================
 def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.32,
                  loc=(0, 0, 0), col_name='屋頂', ridge_mat=None, roof_mat=None,
-                 parent=None):
+                 parent=None, tile_ends=False):
     """以連續曲面製作灰瓦斜坡、瓦壟、上翹檐角與兩端山牆。"""
     roof_mat = roof_mat or M_ROOF
-    ridge_mat = ridge_mat or M_RIDGE
+    ridge_mat = ridge_mat or (mat('M_reference_ridge', '#797169', rough=.83)
+                              if tile_ends else M_RIDGE)
     hw = w / 2 + overhang
     hd = d / 2 + overhang
     rise = min(h_ridge - h_eave, hd * 0.83)
@@ -276,6 +277,18 @@ def xieshan_roof(name, w, d, h_eave, h_ridge, overhang=0.6, eave_up=0.32,
     _link(ob, parent, (loc[0], loc[1], loc[2] + h_eave))
     to_col(ob, col_name)
     ob.data.materials.append(roof_mat)
+    if tile_ends:
+        caps = LandscapeMesh()
+        for end in (-1, 1):
+            row = (rows + end * rows) * stride
+            for i in range(1, stride, 2):
+                x, y, z = verts[row + i]
+                caps.limb((x, y - end*.09, z-.026), (x, y + end*.033, z-.028),
+                          .071, .065, sides=10)
+        caps_obj = caps.build(name + '_tile_ends',
+                              [mat('M_tile_end', '#79766d', rough=.83)], ob.location)
+        caps_obj.parent = parent
+        to_col(caps_obj, col_name)
     box(name + '_ridge', (hw * 1.60, .22, .20),
         (loc[0], loc[1], loc[2] + h_eave + rise + .04),
         (0, 0, 0), ridge_mat, col_name, parent)
@@ -350,7 +363,8 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None)
 # 3. 殿宇（台基 + 牆體 + 朱柱 + 歇山頂 + 斗拱）
 # ============================================================
 def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
-               double_roof=False, n_cols=3, passage=False, open_front=False):
+               double_roof=False, n_cols=3, passage=False, open_front=False,
+               shrine_bay=False):
     """
     一座歇山殿宇。loc = 台基底面中心（z=地面標高，世界坐標）。
     所有零件 parent 到定位空物體 g，loc 決定建築世界位置。
@@ -381,9 +395,10 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
             x = side * (opening + pier) / 2
             box(f'gate_stone_skirt_{side}', (pier + .09,d + .12,.33),
                 (x,0,z+.165), material=M_STONE,col_name=col_name,parent=g)
-            box(f'gate_architrave_{side}',(.115,.12,1.89),
-                (side*(opening/2+.025),d/2+.046,z+.945),material=M_STONE,
+            box(f'gate_architrave_{side}',(.155,.22,h_wall-.36),
+                (side*(opening/2+.045),d/2+.046,z+(h_wall-.36)/2),material=M_PILLAR,
                 col_name=col_name,parent=g)
+        build_gate_leaves(g, opening, d/2, z, col_name)
         mount_plaque(g, d/2 + .12, z + h_wall - .27, col_name)
     elif open_front:
         box(name + '_back',(w,.17,h_wall),(0,d/2,z+h_wall/2),
@@ -392,17 +407,36 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
             box(f'{name}_side_{side}',(.17,d,h_wall),(side*w/2,0,z+h_wall/2),
                 material=M_WALL,col_name=col_name,parent=g)
     else:
-        box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
-            material=M_WALL, col_name=col_name, parent=g)
+        panel_back = M_WALL
+        if shrine_bay:
+            panel_back = mat('M_shrine_lattice_shadow', '#574034')
+            bay = w / n_cols * 1.40
+            box(name + '_back_wall', (w,.22,h_wall), (0,d/2-.11,z+h_wall/2),
+                material=panel_back, col_name=col_name, parent=g)
+            for side in (-1, 1):
+                box(name + f'_end_wall_{side}', (.22,d,h_wall),
+                    (side*(w/2-.11),0,z+h_wall/2),
+                    material=M_WALL, col_name=col_name, parent=g)
+                box(name + f'_facade_wall_{side}', ((w-bay)/2,.22,h_wall),
+                    (side*(w+bay)/4,-d/2+.11,z+h_wall/2),
+                    material=M_PILLAR, col_name=col_name, parent=g)
+            box(name + '_bay_header', (bay+.24,.24,.44), (0,-d/2,z+h_wall-.25),
+                material=M_WOOD, col_name=col_name, parent=g)
+            build_buddha_shrine(g, (0,-d/2+.88,z), col_name)
+        else:
+            box(name + '_wall', (w, d, h_wall), (0, 0, z + h_wall / 2),
+                material=M_WALL, col_name=col_name, parent=g)
         # Recessed-looking timber door and openwork lattice panels sit just
         # forward of the plaster, so they remain readable from the approach.
         for i in range(n_cols):
+            if shrine_bay and i == n_cols // 2:
+                continue
             x = -w / 2 + w * (i + .5) / n_cols
             panel_w = w / n_cols * .73
             box(name + f'_panel_{i}', (panel_w, .07, h_wall * .71),
                 (x, face*(d/2+.045), z+h_wall*.42), material=M_WOOD, col_name=col_name, parent=g)
             box(name + f'_lattice_back_{i}', (panel_w*.83, .035, h_wall*.40),
-                (x,face*(d/2+.090),z+h_wall*.53), material=M_WALL, col_name=col_name, parent=g)
+                (x,face*(d/2+.090),z+h_wall*.53), material=panel_back, col_name=col_name, parent=g)
             for k in range(-2,3):
                 box(name + f'_lattice_{i}_{k}', (.026,.044,h_wall*.40),
                     (x+k*panel_w*.145,face*(d/2+.111),z+h_wall*.53), material=M_WOOD, col_name=col_name, parent=g)
@@ -411,25 +445,31 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                     (x,face*(d/2+.117),z+h_wall*(.53+k*.105)), material=M_WOOD, col_name=col_name, parent=g)
 
     # 正面朱柱（沿 X 向排列，貼前牆，加粗外移更醒目）
-    for i in range(n_cols):
-        x = -w / 2 + w * (i / (n_cols - 1) if open_front else (i + 0.5) / n_cols)
+    posts = [-w / 2 + w * (i / (n_cols - 1) if open_front else (i + .5) / n_cols)
+             for i in range(n_cols)]
+    if shrine_bay:
+        posts[n_cols//2:n_cols//2+1] = [-bay/2-.06, bay/2+.06]
+    for i, x in enumerate(posts):
         if passage and abs(x) < 1.24:
             continue
         cyl(name + f'_col{i}', 0.18, h_wall, (x,face*(d/2+.10),z+h_wall/2),
             16, M_PILLAR, col_name, parent=g)
+        if shrine_bay:
+            cyl(name + f'_column_foot_{i}', .236, .18, (x,face*(d/2+.10),z+.09),
+                16, M_STONE, col_name, parent=g)
     # 屋頂
     roof_h_eave = z + h_wall
     if double_roof:
         box(name + '_upper_wall', (w * .64, d * .63, .83),
             (0, 0, roof_h_eave + .30), (0, 0, 0), M_WOOD, col_name, g)
         xieshan_roof(name, w + 0.8, d + 0.8, roof_h_eave, roof_h_eave + 0.7,
-                     loc=(0, 0, 0), col_name=col_name, parent=g)
+                     loc=(0, 0, 0), col_name=col_name, parent=g, tile_ends=shrine_bay)
         xieshan_roof(name + '_upper', w * 0.66, d * 0.66,
                      roof_h_eave + 0.7, roof_h_eave + h_ridge, overhang=0.4,
-                     loc=(0, 0, 0), col_name=col_name, parent=g)
+                     loc=(0, 0, 0), col_name=col_name, parent=g, tile_ends=shrine_bay)
     else:
         xieshan_roof(name, w, d, roof_h_eave, roof_h_eave + h_ridge,
-                     loc=(0, 0, 0), col_name=col_name, parent=g)
+                     loc=(0, 0, 0), col_name=col_name, parent=g, tile_ends=passage)
     # A continuous timber plate joins the corner brackets below the roof.
     box(name + '_eave_plate', (w + .32, d + .32, .16), (0, 0, roof_h_eave - .08),
         material=M_WOOD, col_name=col_name, parent=g)
@@ -520,6 +560,39 @@ def grade_pad(name,x,y,w,d,angle=0):
         (0,0,angle),M_STONE,'地形')
     return level
 
+def build_gate_leaves(parent, opening, edge, level, layer):
+    timber = mat('M_gate_planks', '#965b45', rough=.86)
+    seams = mat('M_gate_plank_seams', '#673d30', rough=.84)
+    brass = mat('M_gate_hardware', '#a38856', rough=.54, metal=.29)
+    for side in (-1, 1):
+        leaf = _link(bpy.data.objects.new(f'gate_leaf_{side}', None), parent,
+                     (side*(opening/2-.025), edge-.035, level),
+                     (0,0,-side*math.radians(12)))
+        to_col(leaf, layer)
+        box(f'gate_leaf_board_{side}', (.095,1.12,2.19), (0,-.56,1.115),
+            material=timber, col_name=layer, parent=leaf)
+        for face in (-1, 1):
+            studs = LandscapeMesh()
+            for j in range(1, 6):
+                u = -.055 - j*.167
+                box(f'gate_leaf_seam_{side}_{face}_{j}', (.009,.010,2.12), (face*.049,u,1.115),
+                    material=seams, col_name=layer, parent=leaf)
+            for j in range(6):
+                u = -.09 - j*.185
+                for z in (.25,1.19,1.99):
+                    studs.limb((face*.047,u,z),(face*.065,u,z),.020,.015,sides=8)
+            stud_mesh = studs.build(f'gate_leaf_studs_{side}_{face}', [brass], (0,0,0))
+            stud_mesh.parent = leaf
+            to_col(stud_mesh, layer)
+            cyl(f'gate_leaf_handle_plate_{side}_{face}', .066,.024,
+                (face*.055,-.83,1.15), 16, brass, layer, rot=(0,math.pi/2,0), parent=leaf)
+            profile = [(.068+.012*math.cos(i*math.tau/8), .012*math.sin(i*math.tau/8))
+                       for i in range(9)]
+            censer_revolve(f'gate_leaf_ring_{side}_{face}', profile, leaf,
+                           (face*.079,-.83,1.07), brass, sides=20, rotation=(0,math.pi/2,0),
+                           col_name=layer)
+
+
 def mount_plaque(parent,y,z,layer):
     path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','maps','plaque.png')
     img=bpy.data.images.load(path,check_existing=True)
@@ -540,10 +613,17 @@ def mount_plaque(parent,y,z,layer):
     # The approved brush artwork reads right-to-left. Reorder the four UV
     # strips for a left-to-right reading while preserving every brush stroke.
     source_u = [x / img.size[0] for x in (0, 514, 985, 1511, img.size[0])]
+    wood = mat('M_gate_plaque_wood', '#ae8c60', rough=.78)
+    gilding = mat('M_gate_plaque_trim', '#b89450', rough=.65, metal=.18)
     for side in (1, -1):
         suffix = '' if side == 1 else '_inside'
-        box('qixin_plaque_stone' + suffix, (2.52,.11,.61), (0,side*y,z),
-            material=M_STONE,col_name=layer,parent=parent)
+        box('qixin_plaque_wood' + suffix, (2.60,.11,.65), (0,side*y,z),
+            material=wood,col_name=layer,parent=parent)
+        for edge in (-1, 1):
+            box('qixin_plaque_rim_h' + suffix, (2.57,.025,.025), (0,side*(y+.057),z+edge*.303),
+                material=gilding,col_name=layer,parent=parent)
+            box('qixin_plaque_rim_v' + suffix, (.025,.025,.58), (edge*1.273,side*(y+.057),z),
+                material=gilding,col_name=layer,parent=parent)
         verts, faces, coords = [], [], []
         cursor = -w / 2
         # A viewer facing the outer +Y surface has local -X as screen right.
@@ -822,7 +902,8 @@ class LandscapeMesh:
     def limb(self, a, b, r1, r2, sides=7):
         a, b = Vector(a), Vector(b)
         axis = (b - a).normalized()
-        u = axis.cross(Vector((0, 1, 0))).normalized()
+        reference = Vector((0, 0, 1)) if abs(axis.y) > .999 else Vector((0, 1, 0))
+        u = axis.cross(reference).normalized()
         v = axis.cross(u)
         directions = [u * math.cos(i * math.tau / sides) + v * math.sin(i * math.tau / sides)
                       for i in range(sides)]
@@ -970,7 +1051,7 @@ def build_landscape(bodhi_position):
     distant.build('woodland_distant', colors['distant'], (0,0,0))
 
 
-def censer_revolve(name, profile, parent, location, material, sides=48, rotation=(0,0,0)):
+def censer_revolve(name, profile, parent, location, material, sides=48, rotation=(0,0,0), col_name='殿前'):
     verts = [(r*math.cos(i*math.tau/sides), r*math.sin(i*math.tau/sides), z)
              for r,z in profile for i in range(sides)]
     faces = []
@@ -986,8 +1067,83 @@ def censer_revolve(name, profile, parent, location, material, sides=48, rotation
     obj.data.materials.append(material)
     for face in obj.data.polygons:
         face.use_smooth = True
-    to_col(obj, '殿前')
+    to_col(obj, col_name)
     return obj
+
+
+def build_buddha_shrine(parent, location, layer):
+    shrine = _link(bpy.data.objects.new('main_hall_shrine', None), parent, location)
+    to_col(shrine, layer)
+    gold = mat('M_buddha_gold', '#c89549', rough=.54, metal=.22,
+               emit='#ad7437', emit_strength=.28)
+    edge = mat('M_buddha_gilt_edge', '#dbad61', rough=.56, metal=.18,
+               emit='#b47b3d', emit_strength=.25)
+    bronze = mat('M_buddha_lotus_bronze', '#926234', rough=.61, metal=.22)
+    shadow = mat('M_buddha_mandorla_field', '#745034', rough=.83)
+    box('shrine_altar_plinth', (1.73,.85,.13), (0,.03,.065),
+        material=M_STONE, col_name=layer, parent=shrine)
+    box('shrine_altar_wood', (1.54,.73,.46), (0,.03,.36),
+        material=M_WOOD, col_name=layer, parent=shrine)
+    box('shrine_altar_lip', (1.72,.85,.10), (0,.03,.64),
+        material=M_PILLAR, col_name=layer, parent=shrine)
+    for end in (-1, 1):
+        box(f'shrine_altar_border_{end}', (1.38,.02,.024), (0,-.344,.36+end*.15),
+            material=bronze, col_name=layer, parent=shrine)
+
+    def turned(name, profile, at, finish, depth=1):
+        obj = censer_revolve('shrine_' + name, profile, shrine, at, finish,
+                             sides=28, col_name=layer)
+        obj.scale.y = depth
+        return obj
+
+    def rounded(name, at, size, finish, tilt=0):
+        profile = [(size[0]*math.sin(i*math.pi/12), -size[2]*math.cos(i*math.pi/12))
+                   for i in range(13)]
+        obj = turned(name, profile, at, finish, depth=size[1]/size[0])
+        obj.rotation_euler.y = tilt
+        return obj
+
+    outline = ((.22,.83),(.42,.90),(.59,1.06),(.70,1.27),(.75,1.52),
+               (.74,1.78),(.66,2.04),(.54,2.23),(.40,2.37),(.26,2.48),
+               (.12,2.61),(.04,2.72))
+    border = [(-x, z) for x,z in outline] + [(0,2.78)] + list(reversed(outline))
+    for name, width, height, y, finish in (
+        ('mandorla_rim',1,1,.268,edge),
+        ('mandorla_field',.93,.971,.257,shadow),
+        ('mandorla_inner_rim',.80,.89,.246,bronze),
+        ('mandorla_inner_field',.76,.865,.235,shadow),
+    ):
+        points = [(x*width,y,.81+(z-.81)*height) for x,z in reversed(border)]
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(points, [], [tuple(range(len(points)))])
+        mesh.update()
+        obj = _link(bpy.data.objects.new('shrine_'+name, mesh), shrine, (0,0,0))
+        obj.data.materials.append(finish)
+        to_col(obj, layer)
+
+    turned('lotus_base',[(0,.69),(.55,.69),(.57,.73),(.49,.79),(.56,.85),
+                         (.62,.92),(.60,.97),(.52,1.01),(0,1.01)],(0,0,0),bronze,.67)
+    for i in range(16):
+        angle = i*math.tau/16
+        petal = rounded(f'lotus_petal_{i}',(.54*math.cos(angle),.36*math.sin(angle),.891),
+                        (.088,.065,.123), edge if i % 2 else gold, tilt=.38)
+        petal.rotation_euler.z = angle
+
+    turned('seated_robe',[(0,1.00),(.45,1.00),(.53,1.08),(.49,1.18),(.37,1.27),
+                           (.32,1.44),(.36,1.63),(.34,1.78),(.23,1.86),
+                           (.115,1.91),(.095,1.99),(0,1.99)],(0,-.044,0),gold,.60)
+    for side in (-1, 1):
+        rounded(f'folded_leg_{side}',(side*.24,-.215,1.141),(.29,.135,.108),gold,side*.14)
+        rounded(f'robe_sleeve_{side}',(side*.334,-.087,1.464),(.097,.105,.234),gold,-side*.28)
+        rounded(f'elongated_ear_{side}',(side*.146,-.072,2.088),(.036,.043,.098),gold)
+        rounded(f'eyelid_{side}',(side*.062,-.247,2.117),(.037,.012,.008),bronze,-side*.09)
+    rounded('lower_hand',(0,-.272,1.30),(.173,.073,.045),edge)
+    rounded('upper_hand',(0,-.288,1.345),(.131,.062,.044),gold)
+    turned('face',[(0,1.945),(.073,1.945),(.118,1.978),(.143,2.027),
+                   (.159,2.103),(.156,2.176),(.126,2.232),(0,2.253)],(0,-.082,0),gold,1.06)
+    rounded('nose',(0,-.248,2.073),(.021,.026,.043),gold)
+    rounded('hair_cap',(0,-.061,2.211),(.151,.149,.092),bronze)
+    rounded('ushnisha',(0,-.056,2.287),(.070,.072,.077),bronze)
 
 
 def pave_terrace(name, bounds, level, nx, ny, slab_materials=None):
@@ -1132,8 +1288,8 @@ def textured_material(name, tint, profile):
         for x in range(size):
             h = heights[y*size+x]
             # Keep the stone and tile grain readable without a speckled finish.
-            contrast = {'stone':27,'tile':23,'plaster':70}.get(profile,47)
-            flecks = 1.5 if profile in ('stone','tile') else 4
+            contrast = {'stone':27,'tile':23,'plaster':29,'wood':34}[profile]
+            flecks = 1.5 if profile in ('stone','tile','plaster') else 2
             delta = h*contrast+rng.uniform(-flecks,flecks)
             rgb_pixels.extend(int(min(255,max(0,value+delta))) for value in base)
             dx = heights[y*size+(x+1)%size]-heights[y*size+(x-1)%size]
@@ -1168,7 +1324,7 @@ def textured_material(name, tint, profile):
     tex = nodes.new('ShaderNodeTexImage')
     tex.image = packed_image(name+'_normal',normal_rows,linear=True)
     nmap = nodes.new('ShaderNodeNormalMap')
-    nmap.inputs['Strength'].default_value = {'stone':.21,'tile':.17,'plaster':.24}.get(profile,.45)
+    nmap.inputs['Strength'].default_value = {'stone':.21,'tile':.17,'plaster':.12,'wood':.25}[profile]
     links.new(tex.outputs['Color'],nmap.inputs['Color'])
     links.new(nmap.outputs['Normal'],shader.inputs['Normal'])
     return material
@@ -1176,9 +1332,9 @@ def textured_material(name, tint, profile):
 
 def finish_forecourt():
     stone = textured_material('M_forecourt_stone','#a18d70','stone')
-    wood = textured_material('M_gate_aged_timber','#81432e','wood')
-    tile = textured_material('M_gate_weathered_tile','#51483e','tile')
-    plaster = textured_material('M_gate_weathered_plaster','#b97942','plaster')
+    wood = textured_material('M_gate_aged_timber','#a45b43','wood')
+    tile = textured_material('M_gate_weathered_tile','#67615a','tile')
+    plaster = textured_material('M_gate_weathered_plaster','#c7ad8b','plaster')
 
     def dress(obj, material, scale, roof=False, timber=False, replace_slot=None):
         # Stone uses world projection so adjacent treads share the same grain.
@@ -1205,15 +1361,20 @@ def finish_forecourt():
     for obj in bpy.context.scene.objects:
         if not obj.type=='MESH':
             continue
-        if obj.name.startswith(('fenggan_', 'approach_outer_', 'gate_stone_skirt_', 'gate_architrave_')) or obj.name=='gate_base':
+        if obj.name.startswith(('fenggan_', 'approach_outer_', 'gate_stone_skirt_')) or obj.name=='gate_base':
             dress(obj,stone,.74)
         elif obj.name.startswith('gate_pier_'):
             dress(obj,plaster,.36)
         elif obj.name.startswith('approach_wall_'):
             dress(obj,plaster,.32,replace_slot=0)
-        elif obj.name=='gate_roof':
+        elif obj.name in ('gate_roof', 'main_hall_roof', 'main_hall_upper_roof'):
             dress(obj,tile,1.15,roof=True)
-        elif obj.name.startswith(('gate_col','gate_dg_','gate_eave_plate','gate_lintel')):
+        elif obj.name.startswith(('gate_col','gate_dg_','gate_eave_plate','gate_lintel',
+                                  'gate_architrave_', 'gate_leaf_board_',
+                                  'main_hall_facade_wall_', 'main_hall_col',
+                                  'main_hall_dg_', 'main_hall_upper_wall', 'main_hall_eave_plate')):
+            if obj.name.startswith('main_hall_column_foot_'):
+                continue
             dress(obj,wood,1.35,timber=True)
     rng = random.Random(934)
     # Keep the bridge deck, outside steps and all planted trunks clear.
@@ -1286,7 +1447,7 @@ def build_scene():
     maitreya = settle(build_hall, 'maitreya',  0, -11,  0.6, -0.4, -4, w=5.0, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
     settle(build_hall, 'yuhua',     0,  -2, -0.5,  0.5, 5, w=5.0, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
     main = settle(build_hall, 'main_hall', 0,   7,  0.0,  0.0,  0, w=9.0, d=6.0, h_wall=3.2, h_eave=4.2, h_ridge=6.0,
-           col_name='建築', double_roof=True, n_cols=5)
+           col_name='建築', double_roof=True, n_cols=5, shrine_bay=True)
     settle(build_hall, 'yaoshi',    0,  16,  0.8,  0.6, -3, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
     settle(build_hall, 'guanyin',   0,  24, -0.6,  0.4, 4, w=6.0, d=4.0, h_wall=2.6, h_eave=3.4, h_ridge=4.8, col_name='建築')
 
@@ -1395,8 +1556,8 @@ def build_scene():
 # ============================================================
 PREVIEW_VIEWS = (
     ('aerial', (55, -74, 70), (8, -15, 4.6), 28.5),
-    ('gate', (32.9, -28.75, 4.5), (22.5, -26, 3.14), 29),
-    ('main_hall', (5.8, -13.7, 15.9), (0, 4.25, 11.05), 25),
+    ('gate', (29.45, -26.52, 3.75), (22.9, -25.95, 3.32), 21),
+    ('main_hall', (1.25, -9.4, 11.2), (0, 5.1, 11.1), 30),
     ('forecourt', (42, -32.2, 12.5), (25.0, -31.4, 2.3), 34),
 )
 

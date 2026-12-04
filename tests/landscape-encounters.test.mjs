@@ -27,11 +27,12 @@ test('the shipped temple model supports encounters and routes outside water and 
   // This test needs mesh data, so the GLTF loader can skip decoding texture pixels.
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
-  let THREE, GLTFLoader, readVisitorRoutes;
+  let THREE, GLTFLoader, readVisitorRoutes, createLayRitual;
   try {
     THREE = await import(three);
     ({ GLTFLoader } = await import('../app/lib/GLTFLoader.js'));
     ({ readVisitorRoutes } = await import('../app/visitor-routes.js'));
+    ({ createLayRitual } = await import('../app/lay-ritual.js'));
   } finally {
     hooks.deregister();
   }
@@ -40,6 +41,23 @@ test('the shipped temple model supports encounters and routes outside water and 
   const { scene } = await new GLTFLoader().parseAsync(buffer, '');
   scene.updateMatrixWorld(true);
 
+  const shrine = scene.getObjectByName('main_hall_shrine');
+  assert.ok(shrine, 'main hall exports the shrine used in the ritual view');
+  const shrineOrigin = shrine.getWorldPosition(new THREE.Vector3());
+  const hallSightline = new THREE.Raycaster(
+    shrineOrigin.clone().add(new THREE.Vector3(0, 2.1, 3)),
+    new THREE.Vector3(0, 0, -1));
+  assert.match(hallSightline.intersectObject(shrine.parent)[0]?.object.name ?? '',
+    /^shrine_(face|nose)$/, 'the central bay shows the statue from the approach');
+  const ritual = createLayRitual(shrine);
+  ritual.stage.updateMatrixWorld(true);
+  const ritualShrine = ritual.stage.getObjectByName(shrine.name);
+  const ritualSightline = new THREE.Raycaster(
+    new THREE.Vector3(0, 2.24, -.5), new THREE.Vector3(0, 0, 1));
+  assert.match(ritualSightline.intersectObject(ritualShrine)[0]?.object.name ?? '',
+    /^shrine_(face|nose)$/, 'the ritual view faces the same model toward the cushions');
+  assert.equal(ritual.mats.length, 5);
+
   const floors = [], solids = [], water = [];
   scene.traverse(object => {
     if (!object.isMesh) return;
@@ -47,7 +65,7 @@ test('the shipped temple model supports encounters and routes outside water and 
     if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps|visitor_path_[a-z]+)_\d+)$/.test(name) ||
         name.startsWith('temple_terrace_') && !name.includes('_flags')) floors.push(object);
     if (/^(creek_surface|pond_water)$/.test(name)) water.push(object);
-    if (/^(censer_|temple_bell|bell_striker|sui_tier_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
+    if (/^(censer_|temple_bell|bell_striker|sui_tier_|gate_leaf_board_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
       solids.push({ name, bounds: new THREE.Box3().setFromObject(object) });
     }
   });
