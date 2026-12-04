@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export function createLayRitual(shrineModel) {
+export function createLayRitual(shrineModel, cushionModel) {
   const stage = new THREE.Group();
   stage.name = '居士行持樣段';
   const hall = new THREE.Group();
@@ -51,7 +51,13 @@ export function createLayRitual(shrineModel) {
     mats.push(box(hall,[.56,.095,.55],[x,.048,matRowZ],cushion));
   }
 
-  mesh(meditationCushion,new THREE.CylinderGeometry(.42,.45,.108,40),cushion,0,.054,-.36);
+  if (cushionModel) {
+    const seat = cushionModel.clone();
+    seat.position.set(0,0,-.36);
+    meditationCushion.add(seat);
+  } else {
+    mesh(meditationCushion,new THREE.CylinderGeometry(.42,.45,.108,40),cushion,0,.054,-.36);
+  }
 
   function place(pose, model, pad, waiting) {
     hall.visible = pose !== 'sit';

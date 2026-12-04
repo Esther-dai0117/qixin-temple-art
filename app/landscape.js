@@ -234,7 +234,7 @@ async function start() {
 
   const local = new THREE.Vector3();
   temple.traverse(obj => {
-    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post)|pond_(long|end|post_caps|water)|rear_gallery_|library_|memorial_)/.test(obj.name)) return;
+    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post)|pond_(long|end|post_caps|water)|rear_gallery_|library_|memorial_|bell_|temple_bell|bodhi_cushion|ancient_bodhi)/.test(obj.name)) return;
     if (obj.name === 'pond_water') {
       obj.receiveShadow = true;
       return;
@@ -259,6 +259,7 @@ async function start() {
   const censer = temple.getObjectByName('main_hall_censer');
   const ash = temple.getObjectByName('censer_ash');
   const ancientBodhi = temple.getObjectByName('ancient_bodhi');
+  const bodhiCushion = temple.getObjectByName('bodhi_cushion');
   const memorialTable = temple.getObjectByName('memorial_table');
   const terraces = [];
   temple.traverse(obj => {
@@ -513,7 +514,7 @@ async function start() {
   let guidedDestination = null;
   let lastStop = 'gate';
   let view = 'overview';
-  const localRitual = createLayRitual(temple.getObjectByName('main_hall_shrine'));
+  const localRitual = createLayRitual(temple.getObjectByName('main_hall_shrine'),bodhiCushion);
   localRitual.stage.visible = false;
   scene.add(localRitual.stage);
   const ritualModels = new Map();
@@ -536,6 +537,7 @@ async function start() {
     meditationRequest++;
     sitTimer.hidden = sitMinutes.hidden = sitStart.hidden = sitCancel.hidden = sitSave.hidden = true;
     localRitual.stage.visible = false;
+    if (bodhiCushion) bodhiCushion.visible = true;
     temple.visible = true;
     scene.background.set(SEASON_PALETTES[currentSeason].background);
     document.body.classList.remove('ritual-view');
@@ -994,7 +996,7 @@ async function start() {
     const portraitPalms = ritualPose === 'palms' && camera.aspect < .65;
     if (ritualPose === 'sit') {
       controls.target.copy(worldCenter(localRitual.figure)).y += .63;
-      camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.15,1.45,-2.3));
+      camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.25,1.55,-.90));
     } else if (side) {
       const position = localRitual.figure.position;
       controls.target.set(position.x,portraitPalms ? .52 : .80,position.z+.05);
@@ -1034,6 +1036,7 @@ async function start() {
       document.body.classList.add('ritual-view');
       const isSit = pose === 'sit' && !waiting;
       temple.visible = isSit;
+      if (bodhiCushion) bodhiCushion.visible = !isSit;
       if (!isSit) scene.background.set('#ab8b67');
       else scene.background.set(SEASON_PALETTES[currentSeason].background);
       localRitual.stage.visible = true;

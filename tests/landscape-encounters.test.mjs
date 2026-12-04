@@ -54,7 +54,13 @@ test('the shipped temple model supports encounters and routes outside water and 
     new THREE.Vector3(0, 0, -1));
   assert.match(hallSightline.intersectObject(shrine.parent)[0]?.object.name ?? '',
     /^shrine_(face|nose)$/, 'the central bay shows the statue from the approach');
-  const ritual = createLayRitual(shrine);
+  const bodhiCushion = scene.getObjectByName('bodhi_cushion');
+  assert.ok(bodhiCushion, '古菩提: woven cushion is present in the courtyard');
+  const ritual = createLayRitual(shrine,bodhiCushion);
+  const ritualSeat = ritual.stage.getObjectByName(bodhiCushion.name);
+  assert.equal(ritualSeat?.geometry,bodhiCushion.geometry,
+    'seated ritual reuses the courtyard cushion geometry');
+  assert.notEqual(ritualSeat,bodhiCushion);
   ritual.stage.updateMatrixWorld(true);
   const ritualShrine = ritual.stage.getObjectByName(shrine.name);
   const ritualSightline = new THREE.Raycaster(
@@ -117,6 +123,13 @@ test('the shipped temple model supports encounters and routes outside water and 
     ray.ray.origin.set(x,40,z);
     return ray.intersectObjects(meshes,false)[0]?.point.y;
   };
+  const cushionOrigin = bodhiCushion.getWorldPosition(new THREE.Vector3());
+  assert.ok(Math.abs(height(cushionOrigin.x,cushionOrigin.z,floors)-cushionOrigin.y) < .02,
+    '古菩提: the woven cushion rests directly on the stone terrace');
+  const striker = scene.getObjectByName('bell_striker');
+  assert.ok(striker?.getObjectByName('bell_striker_bar') &&
+    striker.getObjectByName('bell_striker_rope_0') &&
+    striker.getObjectByName('bell_striker_rope_1'), '鐘亭: both ropes and the wood move together');
   for (const point of encounterPoints) {
     const { name,x,z,anchor } = point;
     assert.ok(scene.getObjectByName(anchor), `${name}: landmark`);

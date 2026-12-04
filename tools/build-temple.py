@@ -494,7 +494,7 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                     scale=0.9, col_name=col_name, parent=g)
     return g
 
-def build_pavilion(name, size, height, loc, col_name='亭樓'):
+def build_pavilion(name, size, height, loc, col_name='亭樓', single_roof=False):
     """重檐亭（鐘樓/鼓樓/迎塔樓用）：台基 + 立柱 + 下檐 + 攢尖頂。"""
     g = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(g)
@@ -507,8 +507,13 @@ def build_pavilion(name, size, height, loc, col_name='亭樓'):
             (math.cos(a) * size * 0.42, math.sin(a) * size * 0.42, 0.6 + height / 2),
             12, M_PILLAR, col_name, parent=g)
     # 下檐
-    xieshan_roof(name + '_eave', size * 1.1, size * 1.1, 0.6 + height, 0.6 + height + 0.5,
-                 overhang=0.3, eave_up=0.19, loc=(0, 0, 0), col_name=col_name, parent=g)
+    xieshan_roof(name + '_eave', size * 1.1, size * 1.1, 0.6 + height,
+                 0.6 + height + (.79 if single_roof else .5),
+                 overhang=.32 if single_roof else .30,eave_up=.22 if single_roof else .19,
+                 loc=(0,0,0),col_name=col_name,parent=g,
+                 tile_ends=single_roof)
+    if single_roof:
+        return g
     # 攢尖頂（上層圓錐）
     cone(name + '_top', size * 0.55, 0.05, size * 0.8,
          (0, 0, 0.6 + height + 0.5 + size * 0.4), 12, M_ROOF, col_name, parent=g)
@@ -1072,17 +1077,25 @@ class LandscapeMesh:
 def ancient_tree(name, species, x, y, h, materials, rng):
     tree = LandscapeMesh()
     # Trunks thicken into visible roots. The pine leans into its broad lateral crown.
-    spread = {'pine': .62, 'ginkgo': .46, 'metasequoia': .34, 'bodhi': .55}[species]
+    spread = {'pine': .62, 'ginkgo': .46, 'metasequoia': .34, 'bodhi': .68}[species]
     bent = .12 if species == 'pine' else .035
     trunk = [(0, 0, -.3), (.026*h, -.035*h, .23*h),
              (bent*h, -.025*h, .58*h), (.055*h, 0, .94*h)]
-    radius = h * (.071 if species != 'metasequoia' else .064)
+    radius = h * {'pine': .071, 'ginkgo': .071, 'metasequoia': .064, 'bodhi': .118}[species]
     for step, (r1, r2) in enumerate(((1.14, .78), (.79, .40), (.41, .048))):
         tree.limb(trunk[step], trunk[step+1], radius*r1, radius*r2, 11)
-    for i in range(6):
-        angle = math.tau*i/6 + rng.uniform(-.17, .17)
+    roots = 10 if species == 'bodhi' else 6
+    for i in range(roots):
+        angle = math.tau*i/roots + rng.uniform(-.17, .17)
         dx, dy = math.cos(angle), math.sin(angle)
-        tree.limb((0, 0, .075*h), (dx*h*.17, dy*h*.15, -.15), radius*.61, radius*.09)
+        if species == 'bodhi':
+            reach = rng.uniform(.20,.29)*h
+            knee = (dx*reach*.53,dy*reach*.53,.035*h)
+            tree.limb((dx*radius*.32,dy*radius*.32,.13*h),knee,radius*.47,radius*.28,9)
+            root_ground = ground_height(x+dx*reach,y+dy*reach)-ground_height(x,y)
+            tree.limb(knee,(dx*reach,dy*reach,root_ground+.025),radius*.28,radius*.035,9)
+        else:
+            tree.limb((0,0,.075*h),(dx*h*.17,dy*h*.15,-.15),radius*.61,radius*.09)
 
     levels = 5 if species == 'metasequoia' else 4
     for level in range(levels):
@@ -1199,6 +1212,66 @@ def censer_revolve(name, profile, parent, location, material, sides=48, rotation
         face.use_smooth = True
     to_col(obj, col_name)
     return obj
+
+
+def dress_bell_pavilion(pavilion):
+    layer = '建築'
+    patina = mat('M_bell_bronze','#73674a',rough=.58,metal=.2)
+    trim = mat('M_bell_raised_bronze','#a48656',rough=.66,metal=.16)
+    rope = mat('M_bell_rope','#a38b61',rough=.91)
+    for side in (-1,1):
+        for end in (-1,1):
+            x,y = side*.653,end*.653
+            cyl(f'bell_column_foot_{side}_{end}',.20,.14,(x,y,.67),16,M_STONE,layer,parent=pavilion)
+            dougong(f'bell_dg_{side}_{end}',(x,y,2.80),scale=.92,col_name=layer,parent=pavilion)
+        box(f'bell_side_rail_{side}',(.12,1.8,.13),(side*1.12,0,1.11),
+            material=M_STONE,col_name=layer,parent=pavilion)
+        for i,y in enumerate((-.86,0,.86)):
+            box(f'bell_side_post_{side}_{i}',(.16,.16,.54),(side*1.12,y,.88),
+                material=M_STONE,col_name=layer,parent=pavilion)
+    box('bell_crossbeam',(1.93,.18,.21),(0,0,2.86),material=M_WOOD,col_name=layer,parent=pavilion)
+    box('bell_striker_beam',(.16,1.80,.15),(0,-.40,2.73),
+        material=M_WOOD,col_name=layer,parent=pavilion)
+    body = ((.37,.13),(.385,.05),(.46,.01),(.477,.047),(.448,.126),(.393,.21),
+            (.366,.42),(.352,.66),(.318,.82),(.247,.93),(.066,.967),(.052,.96))
+    censer_revolve('temple_bell',body,pavilion,(0,0,1.52),patina,sides=48,col_name=layer)
+    for index,(height,radius) in enumerate(((.079,.469),(.196,.405),(.439,.367),(.685,.350),(.823,.321))):
+        profile = ((radius-.006,height-.017),(radius+.012,height-.010),
+                   (radius+.012,height+.010),(radius-.006,height+.017))
+        censer_revolve(f'bell_bronze_band_{index}',profile,pavilion,(0,0,1.52),trim,sides=48,col_name=layer)
+    bosses = LandscapeMesh()
+    rng = random.Random(619)
+    for row,(height,radius) in enumerate(((.48,.366),(.57,.361),(.65,.354))):
+        for i in range(16):
+            angle = math.tau*(i+.5*(row%2))/16
+            bosses.foliage((radius*math.cos(angle),radius*math.sin(angle),1.52+height),
+                           (.018,.018,.018),0,rng,6)
+    bosses.build('bell_bronze_bosses',[trim],(0,0,0),pavilion,layer)
+    hanger = ((.085,.013),(.069,.079),(.050,.14),(.069,.19),(.039,.244))
+    censer_revolve('bell_hanger',hanger,pavilion,(0,0,2.48),trim,sides=20,col_name=layer)
+    cyl('bell_hanger_pin',.046,.17,(0,0,2.72),12,patina,layer,parent=pavilion)
+
+    striker = _link(bpy.data.objects.new('bell_striker',None),pavilion,(0,-.97,1.78))
+    to_col(striker,layer)
+    cyl('bell_striker_bar',.105,.73,(0,0,0),16,M_WOOD,layer,
+        rot=(math.pi/2,0,0),parent=striker)
+    for i,y in enumerate((-.21,.21)):
+        cyl(f'bell_striker_binding_{i}',.108,.047,(0,y,0),16,trim,layer,
+            rot=(math.pi/2,0,0),parent=striker)
+        cyl(f'bell_striker_rope_{i}',.014,.79,(0,y,.469),8,rope,layer,parent=striker)
+
+
+def build_bodhi_cushion(level):
+    origin = (16.15,12.06,level)
+    straw = mat('M_bodhi_weave','#bb9a61',rough=.92)
+    braid = mat('M_bodhi_weave_edge','#a08152',rough=.96)
+    cushion = censer_revolve('bodhi_cushion',[(0,.006),(.36,.006),(.43,.022),(.446,.045),
+                             (.438,.074),(.398,.102),(.29,.108),(0,.108)],
+                             None,origin,straw,sides=40,col_name='植被')
+    for index,(r,z) in enumerate(((.430,.025),(.447,.047),(.436,.072),(.397,.100))):
+        censer_revolve(f'bodhi_cushion_braid_{index}',[
+            (r+.006*math.cos(i*math.tau/8),z+.005*math.sin(i*math.tau/8))
+            for i in range(9)],cushion,(0,0,0),braid,sides=40,col_name='植被')
 
 
 def build_buddha_shrine(parent, location, layer):
@@ -1749,13 +1822,8 @@ def build_scene():
 
     # ---- 鐘樓 / 鼓樓（分列放生池兩側，錯位 + 微旋）----
     bell_tower = settle(build_pavilion, 'bell_tower', -9.0, -18.0, -1.0, 0.5, -6,
-                        size=2.2, height=2.6, col_name='建築')
-    bronze = mat('M_bell_bronze','#73674a',rough=.58,metal=.2)
-    box('bell_crossbeam',(1.93,.18,.21),(0,0,2.54),material=M_WOOD,col_name='建築',parent=bell_tower)
-    censer_revolve('temple_bell',((.39,0),(.4,.07),(.33,.17),(.3,.53),(.25,.72),(.08,.79)),
-                   bell_tower,(0,0,1.47),bronze,sides=32)
-    cyl('bell_hanger',.045,.28,(0,0,2.36),12,bronze,'建築',parent=bell_tower)
-    cyl('bell_striker',.09,.70,(0,-.82,1.73),16,M_WOOD,'建築',rot=(math.pi/2,0,0),parent=bell_tower)
+                        size=2.2, height=2.6, col_name='建築',single_roof=True)
+    dress_bell_pavilion(bell_tower)
     settle(build_pavilion, 'drum_tower', 9.0, -16.0, 1.0, -0.5, 7, size=2.2, height=2.3, col_name='建築')
 
     # ---- 中正主軸（X≈0，由南向北依山遞高，間距拉開）----
@@ -1784,6 +1852,9 @@ def build_scene():
     meditation = settle(build_hall,'meditation_hall',13,17,0,0,0,w=4.8,d=3.25,
                         h_wall=2.35,h_eave=2.35,h_ridge=1.32,n_cols=2,open_front=True,col_name='建築')
     bodhi_position = (16.65, 13.25)
+    meditation_level = natural_height(16.15,11.70)+.035
+    pave_terrace('temple_terrace_bodhi_seat',(15.12,17.26,10.85,12.59),meditation_level,5,4)
+    build_bodhi_cushion(meditation_level)
 
     # ---- 東二軸（X≈+23）----
     settle(build_hall, 'like',   23, -7,  0.7, -0.7, -6, w=4.0, d=3.0, h_wall=2.0, h_eave=2.6, h_ridge=3.8, col_name='建築')
