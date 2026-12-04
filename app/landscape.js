@@ -171,11 +171,20 @@ async function start() {
   // 改 material.color 無效，須直接改 geometry.attributes.color。保存原始色供每季重算。
   let groundColorAttr = null;
   let originalGroundColors = null;
+  let seasonalGroundStrength = null;
   {
     const terrainMesh = temple.getObjectByName('terrain');
     if (terrainMesh?.isMesh && terrainMesh.geometry?.attributes?.color) {
       groundColorAttr = terrainMesh.geometry.attributes.color;
       originalGroundColors = groundColorAttr.array.slice();   // Float32Array 副本
+      seasonalGroundStrength = new Float32Array(groundColorAttr.count);
+      const vertex = new THREE.Vector3();
+      const positions = terrainMesh.geometry.attributes.position;
+      for (let index = 0; index < seasonalGroundStrength.length; index++) {
+        vertex.fromBufferAttribute(positions,index).applyMatrix4(terrainMesh.matrixWorld);
+        // 後山用較淡的青綠襯托近景，保留少量季節色。
+        seasonalGroundStrength[index] = 1 - .88 * THREE.MathUtils.smoothstep(-vertex.z,25,40);
+      }
     }
   }
   function applySeason(season) {
@@ -192,9 +201,10 @@ async function start() {
       const src = originalGroundColors;
       const dst = groundColorAttr.array;
       for (let i = 0; i < dst.length; i += 3) {
-        dst[i]     = Math.min(1, src[i]     * tr);
-        dst[i + 1] = Math.min(1, src[i + 1] * tg);
-        dst[i + 2] = Math.min(1, src[i + 2] * tb);
+        const strength = seasonalGroundStrength[i / 3];
+        dst[i]     = Math.min(1, src[i]     * THREE.MathUtils.lerp(1,tr,strength));
+        dst[i + 1] = Math.min(1, src[i + 1] * THREE.MathUtils.lerp(1,tg,strength));
+        dst[i + 2] = Math.min(1, src[i + 2] * THREE.MathUtils.lerp(1,tb,strength));
       }
       groundColorAttr.needsUpdate = true;
     }

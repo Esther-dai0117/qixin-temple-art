@@ -588,12 +588,17 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     # Paint grass in broad blended patches that also survive the GLB export.
     ink = me.color_attributes.new(name='terrain_ink', type='BYTE_COLOR', domain='POINT')
     greens = [rgb(color) for color in ('#535f3b','#849053','#9c9367')]
+    distant_greens = [rgb(color) for color in ('#8b9e92','#a8b8a7')]
     for vertex in me.vertices:
         x,y,_ = vertex.co
         weight = .5+.24*math.sin(x*.43+y*.16)+.21*math.cos(y*.31-x*.25)
         low,high = greens[:2] if weight < .65 else greens[1:]
         t = weight/.65 if weight < .65 else (weight-.65)/.35
         tone = tuple(a+(b-a)*t for a,b in zip(low,high))
+        distance = min(1,max(0,(y-25)/15))
+        distance = distance*distance*(3-2*distance)
+        ridge = [a+(b-a)*weight for a,b in zip(*distant_greens)]
+        tone = tuple(a+(b-a)*distance for a,b in zip(tone,ridge))
         ink.data[vertex.index].color = (*tone,1.0)
     nodes = m_ground.node_tree.nodes
     painted = nodes.new('ShaderNodeVertexColor')
@@ -916,6 +921,9 @@ def build_landscape(bodhi_position):
         'understory': ('#334431','#536442','#71844c','#88945b',
                         '#696039','#977335','#b58a3e','#d1a653',
                         '#694731','#905035','#ad6539','#bd824d'),
+        'distant': ('#809489','#8fa298','#a3b2a5','#b2c1af',
+                    '#879a8d','#99aa98','#a8b7a5','#b7c4b3',
+                    '#8d9b89','#9fac99','#aebba8','#bdc9b6'),
     }
     colors = {key: [bark]+[mat(f'M_{key}_{i}', color, rough=.94)
                             for i,color in enumerate(values)]
@@ -931,6 +939,7 @@ def build_landscape(bodhi_position):
     roots.append(bodhi_position)
 
     # Group lighter vegetation by zones. Each zone can be culled as one mesh.
+    distant = LandscapeMesh()
     for zone, (x0,x1,y0,y1) in enumerate((
         (-33,-12,-34,13), (-33,34,20,43), (25,34,-26,24),
         (-12,25,-34,21), (-32,31,-44,-38),
@@ -950,13 +959,15 @@ def build_landscape(bodhi_position):
             height = rng.uniform(.44,2.7 if zone in (0,1,2) else 1.75)
             z = ground_height(x,y)-.1
             width = rng.uniform(.52,.91)*height
-            understory.limb((x,y,z), (x+.11*height,y,z+.73*height), .085*height, .03*height, 5)
+            grove = distant if y > 33 + 2*math.sin(x*.2) else understory
+            grove.limb((x,y,z), (x+.11*height,y,z+.73*height), .085*height, .03*height, 5)
             for _ in range(4):
                 dx,dy = rng.uniform(-.56,.56)*width,rng.uniform(-.56,.56)*width
                 factor = rng.uniform(.46,.82)
-                understory.foliage((x+dx,y+dy,z+height*rng.uniform(.53,.92)),
-                                  (width*factor,width*factor,height*.36),leaf_family+rng.randint(1,4),rng,6)
+                grove.foliage((x+dx,y+dy,z+height*rng.uniform(.53,.92)),
+                              (width*factor,width*factor,height*.36),leaf_family+rng.randint(1,4),rng,6)
         understory.build(f'woodland_{zone+1}', colors['understory'], (0,0,0))
+    distant.build('woodland_distant', colors['distant'], (0,0,0))
 
 
 def censer_revolve(name, profile, parent, location, material, sides=48, rotation=(0,0,0)):
@@ -979,7 +990,7 @@ def censer_revolve(name, profile, parent, location, material, sides=48, rotation
     return obj
 
 
-def pave_terrace(name, bounds, level, nx, ny):
+def pave_terrace(name, bounds, level, nx, ny, slab_materials=None):
     left,right,front,back=bounds
     cx,cy=(left+right)/2,(front+back)/2
     w,d=right-left,back-front
@@ -987,8 +998,10 @@ def pave_terrace(name, bounds, level, nx, ny):
     box(name,(w,d,level-.014-bottom),(cx,cy,(level-.014+bottom)/2),
         material=M_STONE,col_name='石臺')
     PADS.append((cx,cy,w+.12,d+.12,0,level-.15))
-    slab_materials = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
-                      mat('M_court_stone_warm','#9e9078',rough=.94)]
+    varied = slab_materials is not None
+    if not varied:
+        slab_materials = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
+                          mat('M_court_stone_warm','#9e9078',rough=.94)]
     verts,faces=[],[]
     dw,dd=w/nx,d/ny
     for iy in range(ny):
@@ -1002,9 +1015,14 @@ def pave_terrace(name, bounds, level, nx, ny):
     mesh.from_pydata(verts,[],faces)
     for material in slab_materials:
         mesh.materials.append(material)
-    for row in mesh.polygons:
-        iy,ix=divmod(row.index,nx)
-        row.material_index=(ix*2+iy)%3
+    if varied:
+        choices = random.Random(name).choices(range(len(slab_materials)),weights=(6,2,2),k=len(mesh.polygons))
+        for row,index in zip(mesh.polygons,choices):
+            row.material_index = index
+    else:
+        for row in mesh.polygons:
+            iy,ix=divmod(row.index,nx)
+            row.material_index=(ix*2+iy)%3
     mesh.update()
     obj=_link(bpy.data.objects.new(mesh.name,mesh),None,(0,0,0))
     to_col(obj,'石臺')
@@ -1027,24 +1045,38 @@ def build_gate_pebbles(level):
 
 
 def build_main_hall_court(level):
+    stones = [mat(f'M_forehall_flags_{i}',color,rough=.92)
+              for i,color in enumerate(('#afa28e','#b2a590','#ab9e8c'))]
     for i,(bounds,nx,ny) in enumerate((
         ((-6.75,6.75,.76,2.72),18,3),
         ((3.85,6.75,-2.15,.76),4,4), ((-6.75,-3.85,-2.15,.76),4,4),
     )):
-        pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny)
+        pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny,stones)
 
 
 def build_censer(x,y,level):
     g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,level))
     to_col(g,'殿前')
-    bronze=mat('M_censer_bronze','#57523a',rough=.68,metal=.07)
-    dark=mat('M_censer_patina','#414933',rough=.75,metal=.07)
-    gilt=mat('M_censer_gilt','#a67740',rough=.62,metal=.10)
+    bronze=mat('M_censer_bronze','#746a4c',rough=.68,metal=.09)
+    dark=mat('M_censer_patina','#4f644c',rough=.75,metal=.07)
+    gilt=mat('M_censer_gilt','#a9864d',rough=.62,metal=.10)
     ash=mat('M_censer_ash','#d0c6ae',rough=.98)
-    censer_revolve('censer_belly',(
+    painted_bronze=mat('M_censer_belly','#ffffff',rough=.68,metal=.09)
+    belly=censer_revolve('censer_belly',(
         (.18,.25),(.27,.32),(.42,.39),(.53,.50),(.56,.62),(.54,.72),(.48,.82),
         (.45,.88),(.49,.94),(.50,.97),(.44,.97),(.41,.92),(.41,.81),(.34,.73)
-    ),g,(0,0,0),bronze)
+    ),g,(0,0,0),painted_bronze)
+    patina = belly.data.color_attributes.new(name='bronze_patina',type='BYTE_COLOR',domain='POINT')
+    gold,green = rgb('#99835a'),rgb('#536952')
+    for vertex in belly.data.vertices:
+        grain = noise.noise_vector(vertex.co * 13.0)[0]
+        oxide = min(.85,max(.08,.45 + .48*grain + .37*(.62-vertex.co.z)))
+        patina.data[vertex.index].color = (*(a+(b-a)*oxide for a,b in zip(gold,green)),1.0)
+    nodes = painted_bronze.node_tree.nodes
+    painted = nodes.new('ShaderNodeVertexColor')
+    painted.layer_name = patina.name
+    shader = next(node for node in nodes if node.type == 'BSDF_PRINCIPLED')
+    painted_bronze.node_tree.links.new(painted.outputs['Color'],shader.inputs['Base Color'])
     censer_revolve('censer_rim',((.48,.91),(.51,.94),(.514,.965),(.50,.985),
         (.439,.985),(.427,.965),(.431,.94)),g,(0,0,0),gilt)
     censer_revolve('censer_ornament_band',((.537,.682),(.557,.692),(.553,.756),(.53,.767)),
