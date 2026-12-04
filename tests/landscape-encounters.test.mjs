@@ -27,12 +27,13 @@ test('the shipped temple model supports encounters and routes outside water and 
   // This test needs mesh data, so the GLTF loader can skip decoding texture pixels.
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
-  let THREE, GLTFLoader, readVisitorRoutes, createLayRitual;
+  let THREE, GLTFLoader, readVisitorRoutes, createLayRitual, createTempleWeather;
   try {
     THREE = await import(three);
     ({ GLTFLoader } = await import('../app/lib/GLTFLoader.js'));
     ({ readVisitorRoutes } = await import('../app/visitor-routes.js'));
     ({ createLayRitual } = await import('../app/lay-ritual.js'));
+    ({ createTempleWeather } = await import('../app/landscape-weather.js'));
   } finally {
     hooks.deregister();
   }
@@ -57,13 +58,27 @@ test('the shipped temple model supports encounters and routes outside water and 
   assert.match(ritualSightline.intersectObject(ritualShrine)[0]?.object.name ?? '',
     /^shrine_(face|nose)$/, 'the ritual view faces the same model toward the cushions');
   assert.equal(ritual.mats.length, 5);
+  for (const [room, focalPoint, surfacePoint] of [
+    ['library','library_furnishings',[.36,1.33,-.52]],
+    ['memorial_hall','memorial_table',[0,1.45,-.66]],
+  ]) {
+    const eye = scene.getObjectByName(`${room}_view_eye`)?.getWorldPosition(new THREE.Vector3());
+    const subject = scene.getObjectByName(focalPoint);
+    assert.ok(eye && subject && scene.getObjectByName(`${room}_view_target`), room);
+    const point = scene.getObjectByName(room).localToWorld(new THREE.Vector3(...surfacePoint));
+    const ray = new THREE.Raycaster(eye, point.sub(eye).normalize());
+    assert.ok(ray.intersectObject(subject).length, `${room}: interior sits in front of its camera`);
+    assert.match(ray.intersectObjects(scene.children)[0]?.object.name ?? '',
+      new RegExp(`^${room.split('_')[0]}_(furnishings|table|lotus)`),
+      `${room}: approach has a clear view into the room`);
+  }
 
   const floors = [], solids = [], water = [];
   scene.traverse(object => {
     if (!object.isMesh) return;
     const { name } = object;
     if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps|visitor_path_[a-z]+)_\d+)$/.test(name) ||
-        name.startsWith('temple_terrace_') && !name.includes('_flags')) floors.push(object);
+        name.startsWith('temple_terrace_') && !/_(flags|retaining_courses)$/.test(name)) floors.push(object);
     if (/^(creek_surface|pond_water)$/.test(name)) water.push(object);
     if (/^(censer_|temple_bell|bell_striker|sui_tier_|gate_leaf_board_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
       solids.push({ name, bounds: new THREE.Box3().setFromObject(object) });
@@ -119,4 +134,22 @@ test('the shipped temple model supports encounters and routes outside water and 
       }
     }
   }
+
+  const paving = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+  paving.name = 'temple_terrace_test_flags';
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(), paving.material);
+  wall.name = 'temple_terrace_test_retaining_courses';
+  const model = new THREE.Group();
+  model.add(paving,wall);
+  const weather = createTempleWeather(new THREE.Scene(),model);
+  weather.setWeather('rain');
+  const rainSky = paving.material.envMap;
+  assert.ok(rainSky?.isDataTexture, 'wet paving reflects overcast sky without downloading an image');
+  assert.equal(wall.material.envMap, null, 'stone on the retaining face stays matte');
+  weather.setWeather('snow');
+  assert.equal(paving.material.envMap, null);
+  weather.setWeather('rain');
+  assert.equal(paving.material.envMap,rainSky, 'brightening can be reapplied without recreating the texture');
+  weather.setWeather('sunny');
+  assert.equal(paving.material.roughness,1);
 });

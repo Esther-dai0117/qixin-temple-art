@@ -51,11 +51,14 @@ async function start() {
 
   const fill = new THREE.HemisphereLight(0xf7e4c3, 0x66523e, 2.25);
   const sun = new THREE.DirectionalLight(0xffe2bb, 2.3);
+  const roomFill = new THREE.PointLight(0xffdfb3, 8.5, 6.2);
+  roomFill.visible = false;
+  let roomLit = false;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 40 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = .032;
-  scene.add(fill, sun, sun.target);
+  scene.add(fill, sun, sun.target, roomFill);
   sun.position.set(-30, 40, 30);
 
   const loader = new GLTFLoader();
@@ -227,7 +230,7 @@ async function start() {
 
   const local = new THREE.Vector3();
   temple.traverse(obj => {
-    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post))/.test(obj.name)) return;
+    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post)|rear_gallery_|library_|memorial_)/.test(obj.name)) return;
     obj.castShadow = true;
     obj.receiveShadow = true;
   });
@@ -251,7 +254,7 @@ async function start() {
   const memorialTable = temple.getObjectByName('memorial_table');
   const terraces = [];
   temple.traverse(obj => {
-    if (obj.isMesh && obj.name.startsWith('temple_terrace_') && !obj.name.includes('_flags')) {
+    if (obj.isMesh && obj.name.startsWith('temple_terrace_') && !/_(flags|retaining_courses)$/.test(obj.name)) {
       terraces.push(obj);
     }
   });
@@ -720,6 +723,7 @@ async function start() {
     controls.update();
     weather.update(delta,controls.target);
     updateAvatarLabel();
+    roomFill.visible = view === 'destination' && roomLit;
     renderer.render(scene, camera);
   });
 
@@ -1152,8 +1156,8 @@ async function start() {
     pond: { name: '放生池', model: 'pond_water', camera: [7,4,7] },
     bell: { name: '鐘樓', model: 'temple_bell', camera: [2,.95,5] },
     meditation: { name: '禪堂', model: 'meditation_hall_base', camera: [8,4,8] },
-    library: { name: '藏經閣', model: 'library_base', camera: [4,3.5,8] },
-    memorial: { name: '追思堂', model: 'memorial_table', camera: [1.8,1.45,6] },
+    library: { name: '藏經閣', model: 'library_view_target', eye: 'library_view_eye' },
+    memorial: { name: '追思堂', model: 'memorial_hall_view_target', eye: 'memorial_hall_view_eye' },
   };
   function resetWalking() {
     if (currentModel?.parent === root) gait.resetStance();
@@ -1200,12 +1204,19 @@ async function start() {
     root.visible = false;
     status.hidden = true;
     view = 'destination';
+    roomLit = !!place.eye;
     const landmark = temple.getObjectByName(place.model);
     if (landmark) {
       controls.target.copy(worldCenter(landmark));
       if (key === 'meditation') controls.target.lerp(oldTree, .5).y += .85;
-      if (key === 'library') controls.target.y += 1.5;
-      camera.position.copy(controls.target).add(new THREE.Vector3(...place.camera));
+      if (place.eye) {
+        const eye = worldCenter(temple.getObjectByName(place.eye));
+        const framing = Math.max(1,.72 / camera.aspect);
+        camera.position.copy(eye).sub(controls.target).multiplyScalar(framing).add(controls.target);
+        roomFill.position.copy(controls.target).lerp(eye, .38).y += .77;
+      } else {
+        camera.position.copy(controls.target).add(new THREE.Vector3(...place.camera));
+      }
       controls.enabled = true;
       aimLocalLight(controls.target);
       sun.castShadow = true;

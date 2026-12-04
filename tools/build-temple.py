@@ -364,7 +364,7 @@ def dougong(name, loc, scale=1.0, col_name='斗拱', wood_mat=None, parent=None)
 # ============================================================
 def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
                double_roof=False, n_cols=3, passage=False, open_front=False,
-               shrine_bay=False):
+               shrine_bay=False, rear_window=False):
     """
     一座歇山殿宇。loc = 台基底面中心（z=地面標高，世界坐標）。
     所有零件 parent 到定位空物體 g，loc 決定建築世界位置。
@@ -401,11 +401,17 @@ def build_hall(name, w, d, h_wall, h_eave, h_ridge, loc, col_name='殿堂',
         build_gate_leaves(g, opening, d/2, z, col_name)
         mount_plaque(g, d/2 + .12, z + h_wall - .27, col_name)
     elif open_front:
-        box(name + '_back',(w,.17,h_wall),(0,d/2,z+h_wall/2),
-            material=M_WALL,col_name=col_name,parent=g)
-        for side in (-1,1):
-            box(f'{name}_side_{side}',(.17,d,h_wall),(side*w/2,0,z+h_wall/2),
+        if rear_window == 'back':
+            build_room_window(g, w, h_wall, (0,d/2,0), 0, col_name)
+        else:
+            box(name + '_back',(w,.17,h_wall),(0,d/2,z+h_wall/2),
                 material=M_WALL,col_name=col_name,parent=g)
+        for side in (-1,1):
+            if rear_window == 'sides':
+                build_room_window(g, d, h_wall, (side*w/2,0,0), side*math.pi/2, col_name)
+            else:
+                box(f'{name}_side_{side}',(.17,d,h_wall),(side*w/2,0,z+h_wall/2),
+                    material=M_WALL,col_name=col_name,parent=g)
     else:
         panel_back = M_WALL
         if shrine_bay:
@@ -899,6 +905,12 @@ class LandscapeMesh:
         self.faces.append(tuple(end + i for i in range(count)))
         self.colors.extend([color] * ((len(rings) - 1) * count + 2))
 
+    def block(self, size, center, color):
+        x,y,z = center
+        a,b,c = (axis/2 for axis in size)
+        self.rings([[(x-a,y-b,h),(x+a,y-b,h),(x+a,y+b,h),(x-a,y+b,h)]
+                    for h in (z-c,z+c)], color)
+
     def limb(self, a, b, r1, r2, sides=7):
         a, b = Vector(a), Vector(b)
         axis = (b - a).normalized()
@@ -925,17 +937,17 @@ class LandscapeMesh:
             rings.append(ring)
         self.rings(rings, color)
 
-    def build(self, name, materials, location):
+    def build(self, name, materials, location, parent=None, layer='植被', smooth=True):
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata(self.vertices, [], self.faces)
         for material in materials:
             mesh.materials.append(material)
         for poly, color in zip(mesh.polygons, self.colors):
             poly.material_index = color
-            poly.use_smooth = True
+            poly.use_smooth = smooth
         mesh.update()
-        obj = _link(bpy.data.objects.new(name, mesh), None, location)
-        to_col(obj, '植被')
+        obj = _link(bpy.data.objects.new(name, mesh), parent, location)
+        to_col(obj, layer)
         return obj
 
 
@@ -1146,7 +1158,181 @@ def build_buddha_shrine(parent, location, layer):
     rounded('ushnisha',(0,-.056,2.287),(.070,.072,.077),bronze)
 
 
-def pave_terrace(name, bounds, level, nx, ny, slab_materials=None):
+def build_room_window(room, wall_span, height, center, angle, layer):
+    suffix = 'back' if angle == 0 else ('west' if angle < 0 else 'east')
+    name = f'{room.name}_{suffix}'
+    frame_root = _link(bpy.data.objects.new(name,None),room,center,(0,0,angle))
+    to_col(frame_root,layer)
+    width = 1.68
+    bottom, top = 1.48, 2.76
+    frame = LandscapeMesh()
+    for side in (-1,1):
+        box(f'{name}_window_side_wall_{side}', ((wall_span-width)/2,.17,height),
+            (side*(wall_span+width)/4,0,.6+height/2),material=M_WALL,col_name=layer,parent=frame_root)
+    for panel, (low, high) in enumerate(((.60,bottom),(top,.60+height))):
+        box(f'{name}_window_wall_{panel}', (width+.025,.17,high-low),(0,0,(low+high)/2),
+            material=M_WALL,col_name=layer,parent=frame_root)
+    for x in (-.83,-.55,-.275,0,.275,.55,.83):
+        frame.block((.056,.084,top-bottom),(x,-.125,(bottom+top)/2),0)
+    for z in (bottom,1.63,2.42,2.59,top):
+        frame.block((width,.084,.058),(0,-.125,z),0)
+    frame.build(name+'_window_lattice',[M_PILLAR],(0,0,0),frame_root,layer,smooth=False)
+
+
+def build_room_furnishings(room, w, d, library):
+    name = room.name
+    layer = '建築'
+    plank = mat('M_room_lacquer','#99583e',rough=.75)
+    trim = mat('M_room_gilt','#bb9157',rough=.63,metal=.15)
+    paper = mat('M_sutra_paper','#c49c63',rough=.92)
+    binding = mat('M_sutra_binding','#9d794f',rough=.85)
+    bronze = mat('M_room_vase','#677263',rough=.56,metal=.12)
+    lantern = mat('M_library_lantern_paper','#d0aa67',rough=.88,
+                  emit='#e9b877',emit_strength=.72)
+    details = LandscapeMesh()
+    pieces = [plank,M_WOOD,paper,binding,trim,lantern]
+
+    def furniture(size, center, height):
+        width, depth = size
+        x,y = center
+        details.block((width,depth,.10),(x,y,height),0)
+        for u in (-1,1):
+            for v in (-1,1):
+                details.block((.09,.09,height-.65),(x+u*(width/2-.095),y+v*(depth/2-.095),
+                              (.6+height-.05)/2),1)
+
+    def books(x,y,z,count,width,depth):
+        for i in range(count):
+            offset = (.012,.033,-.013)[i%3]
+            details.block((width,depth,.030),(x+offset,y,z+i*.041),2)
+            details.block((width+.027,depth+.024,.012),(x+offset,y,z+i*.041+.019),3)
+
+    if library:
+        for section in range(4):
+            y = -1.23+section*.72
+            details.block((.085,.75,2.14),(-w/2+.19,y,1.69),1)
+            details.block((.48,.72,.56),(-w/2+.38,y,.89),0)
+            for z in (1.17,1.61,2.05,2.49,2.77):
+                details.block((.50,.72,.052),(-w/2+.38,y,z),0)
+                if z < 2.77:
+                    for offset in (-.155,.155):
+                        books(-w/2+.39,y+offset,z+.05,5,.37,.256)
+        for y in (-1.58,-.85,-.13,.59,1.30):
+            details.block((.48,.052,2.21),(-w/2+.39,y,1.72),0)
+        for index,y in enumerate((-.89,-.55)):
+            box(f'library_ladder_rail_{index}',(.053,.055,1.86),(-w/2+.84,y,1.54),
+                (0,-.22,0),plank,layer,room)
+        for index in range(6):
+            details.block((.064,.39,.043),(-w/2+1.01-index*.061,-.72,.79+index*.28),0)
+        furniture((1.68,.86),(.36,.52),1.33)
+        furniture((.44,.34),(.36,-.24),.96)
+        books(.10,.49,1.40,4,.55,.34)
+        books(.67,.74,1.40,2,.37,.29)
+        details.block((.28,.28,.34),(.78,.92,2.62),5)
+        for z in (2.43,2.80):
+            details.block((.36,.36,.052),(.78,.92,z),1)
+        for x in (.628,.932):
+            for y in (.768,1.072):
+                details.block((.026,.026,.38),(x,y,2.62),0)
+        details.block((.018,.018,.54),(.78,.92,3.04),4)
+    else:
+        # This node is the mount point for the six lamps created from local records.
+        box('memorial_table',(3.25,.68,.12),(0,.66,1.45),
+            material=plank,col_name=layer,parent=room)
+        details.block((2.72,.13,.59),(0,.377,1.08),0)
+        details.block((2.42,.032,.38),(0,.296,1.08),1)
+        for side in (-1,1):
+            details.block((.15,.55,.79),(side*1.37,.66,1.005),1)
+            details.block((2.46,.028,.021),(0,.273,1.08+side*.20),4)
+            furniture((.32,.34),(side*1.89,1.03),1.40)
+        petals = LandscapeMesh()
+        rng = random.Random(219)
+        for i in range(-2,3):
+            petal = LandscapeMesh()
+            petal.foliage((0,0,0),(.050,.020,.105),0,rng,8)
+            relief = petal.build(f'memorial_lotus_petal_{i}',[trim],
+                                 (i*.085,.271,1.12-abs(i)*.029),room,layer)
+            relief.rotation_euler.y = i*.62
+        petals.limb((-.24,.263,1.00),(.24,.263,1.00),.015,.015)
+        petals.build('memorial_lotus_base',[trim],(0,0,0),room,layer)
+        panel = mat('M_memorial_wall_inset','#c6ab85',rough=.93)
+        box('memorial_wall_inset',(2.44,.04,1.39),(0,d/2-.096,2.29),
+            material=panel,col_name=layer,parent=room)
+        for side in (-1,1):
+            details.block((2.55,.06,.059),(0,d/2-.135,2.29+side*.729),0)
+            details.block((.066,.06,1.50),(side*1.26,d/2-.135,2.29),0)
+
+    beam_height = 3.14 if library else 2.99
+    for row in range(3):
+        details.block((w-.14,.12,.124),(0,(row-1)*(d-.29)/2,beam_height),0)
+    for i in range(13):
+        details.block((.055,d-.13,.088),((i-6)*(w-.25)/12,0,beam_height+.074),1)
+    details.build(name+'_furnishings',pieces,(0,0,0),room,layer,smooth=False)
+    tile = LandscapeMesh()
+    tile_w,tile_d = (w-.16)/10,(d-.12)/7
+    for i in range(10):
+        for j in range(7):
+            tile.block((tile_w-.011,tile_d-.011,.011),
+                       ((i-4.5)*tile_w,(j-3)*tile_d,.603),(i*7+j*5)%3)
+    tile.build(name+'_interior_floor',[
+        mat('M_room_floor_gray','#a49a89'),mat('M_room_floor_light','#aba190'),
+        mat('M_room_floor_warm','#a89a85'),
+        ],(0,0,0),room,layer,smooth=False)
+    vases = ((1.02,.77,1.38),) if library else ((-1.89,1.03,1.45),(1.89,1.03,1.45))
+    flowers = LandscapeMesh()
+    stems = LandscapeMesh()
+    rng = random.Random(122)
+    for index,(x,y,z) in enumerate(vases):
+        censer_revolve(f'{name}_vase_{index}',[(0,0),(.068,0),(.104,.054),
+                       (.101,.117),(.05,.175),(.061,.194),(.042,.194),(.036,.11),(0,.094)],
+                       room,(x,y,z),bronze,sides=20,col_name=layer)
+        for i in range(5):
+            tip = (x+(i-2)*.064,y+rng.uniform(-.085,.075),z+.36+rng.uniform(0,.20))
+            stems.limb((x,y,z+.155),tip,.008,.003)
+            flowers.foliage(tip,(.043,.032,.043),0,rng,7)
+    stems.build(name+'_vase_branches',[M_WOOD],(0,0,0),room,layer)
+    flowers.build(name+'_vase_flowers',[mat('M_room_flowers','#e6ce9c')],
+                  (0,0,0),room,layer)
+
+    eye = (1.84,-3.43,2.04) if library else (.12,-3.44,2.01)
+    target = (-.55,.61,1.84) if library else (0,.65,1.48)
+    for suffix,point in (('view_eye',eye),('view_target',target)):
+        to_col(_link(bpy.data.objects.new(f'{name}_{suffix}',None),room,point),layer)
+
+
+def build_rear_gallery(level):
+    center = (-4.25,11.82,level)
+    layer = '建築'
+    gallery = _link(bpy.data.objects.new('rear_gallery',None),None,center)
+    to_col(gallery,layer)
+    wood = mat('M_gallery_lacquer','#9f5940',rough=.82)
+    plaster = mat('M_gallery_plaster','#c9b396',rough=.90)
+    box('rear_gallery_wall',(6.2,.20,2.14),(0,-.80,1.07),
+        material=plaster,col_name=layer,parent=gallery)
+    box('rear_gallery_stone_skirt',(6.23,.23,.28),(0,-.79,.14),
+        material=M_STONE,col_name=layer,parent=gallery)
+    lattice = LandscapeMesh()
+    for i in range(4):
+        x = -2.32 + i*1.54
+        box(f'rear_gallery_window_{i}',(.99,.046,.77),(x,-.686,1.25),
+            material=M_WOOD,col_name=layer,parent=gallery)
+        for step in range(-3,4):
+            lattice.block((.026,.032,.76),(x+step*.121,-.650,1.25),0)
+        for step in (-1,0,1):
+            lattice.block((.99,.036,.028),(x,-.650,1.25+step*.19),0)
+    lattice.build('rear_gallery_lattice',[wood],(0,0,0),gallery,layer,smooth=False)
+    for i in range(5):
+        x = -3.08+1.54*i
+        cyl(f'rear_gallery_col{i}',.089,2.18,(x,.83,1.11),16,wood,layer,parent=gallery)
+        cyl(f'rear_gallery_foot_{i}',.155,.16,(x,.83,.08),14,M_STONE,layer,parent=gallery)
+        dougong(f'rear_gallery_dg_{i}',(x,.83,1.95),scale=.68,col_name=layer,parent=gallery)
+    box('rear_gallery_beam',(6.41,.19,.18),(0,.83,2.16),
+        material=M_WOOD,col_name=layer,parent=gallery)
+    xieshan_roof('rear_gallery',6.3,1.80,2.22,3.05,overhang=.31,eave_up=.19,
+                 col_name=layer,parent=gallery,tile_ends=True)
+
+
+def pave_terrace(name, bounds, level, nx, ny, slab_materials=None, retaining=False):
     left,right,front,back=bounds
     cx,cy=(left+right)/2,(front+back)/2
     w,d=right-left,back-front
@@ -1154,10 +1340,26 @@ def pave_terrace(name, bounds, level, nx, ny, slab_materials=None):
     box(name,(w,d,level-.014-bottom),(cx,cy,(level-.014+bottom)/2),
         material=M_STONE,col_name='石臺')
     PADS.append((cx,cy,w+.12,d+.12,0,level-.15))
-    varied = slab_materials is not None
-    if not varied:
-        slab_materials = [M_STONE, mat('M_court_stone_light','#b5a68d',rough=.92),
-                          mat('M_court_stone_warm','#9e9078',rough=.94)]
+    if retaining:
+        courses = LandscapeMesh()
+        thickness = min(level-bottom-.04, .98)
+        for row in range(3):
+            for i in range(nx+1):
+                start = max(left,left+(i-(row%2)*.5)*w/nx)
+                end = min(right,left+(i+1-(row%2)*.5)*w/nx)
+                if end-start > .025:
+                    courses.block((end-start-.018,.051,thickness/3-.014),
+                                  ((start+end)/2,front,level-.034-(row+.5)*thickness/3),
+                                  (i+row*2)%3)
+        courses.build(name+'_retaining_courses',[
+            mat('M_retaining_gray','#938b7b',rough=.91),
+            mat('M_retaining_warm','#9a9180',rough=.91),
+            mat('M_retaining_light','#a49a88',rough=.91),
+        ],(0,0,0),layer='石臺',smooth=False)
+    if slab_materials is None:
+        slab_materials = [mat('M_court_stone','#a89b88',rough=.92),
+                          mat('M_court_stone_light','#aea291',rough=.92),
+                          mat('M_court_stone_warm','#a29481',rough=.94)]
     verts,faces=[],[]
     dw,dd=w/nx,d/ny
     for iy in range(ny):
@@ -1171,14 +1373,9 @@ def pave_terrace(name, bounds, level, nx, ny, slab_materials=None):
     mesh.from_pydata(verts,[],faces)
     for material in slab_materials:
         mesh.materials.append(material)
-    if varied:
-        choices = random.Random(name).choices(range(len(slab_materials)),weights=(6,2,2),k=len(mesh.polygons))
-        for row,index in zip(mesh.polygons,choices):
-            row.material_index = index
-    else:
-        for row in mesh.polygons:
-            iy,ix=divmod(row.index,nx)
-            row.material_index=(ix*2+iy)%3
+    choices = random.Random(name).choices(range(len(slab_materials)),weights=(6,2,2),k=len(mesh.polygons))
+    for row,index in zip(mesh.polygons,choices):
+        row.material_index = index
     mesh.update()
     obj=_link(bpy.data.objects.new(mesh.name,mesh),None,(0,0,0))
     to_col(obj,'石臺')
@@ -1207,7 +1404,7 @@ def build_main_hall_court(level):
         ((-6.75,6.75,.76,2.72),18,3),
         ((3.85,6.75,-2.15,.76),4,4), ((-6.75,-3.85,-2.15,.76),4,4),
     )):
-        pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny,stones)
+        pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny,stones,retaining=i==0)
 
 
 def build_censer(x,y,level):
@@ -1455,13 +1652,12 @@ def build_scene():
     settle(build_hall, 'anyang',   -17, -13, -1.4,  0.6, -7, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
     settle(build_hall, 'sansheng', -17,  -5,  0.8, -0.7,  6, w=4.5, d=3.2, h_wall=2.3, h_eave=2.9, h_ridge=4.1, col_name='建築')
     settle(build_hall, 'luohan',   -17,   3, -1.0,  0.7, -5, w=5.0, d=3.6, h_wall=2.4, h_eave=3.0, h_ridge=4.4, col_name='建築')
-    settle(build_hall, 'library',  -17,  11,  0.6,  0.5,  4, w=6.0, d=4.0, h_wall=2.8, h_eave=3.6, h_ridge=5.2, col_name='建築')
+    library = settle(build_hall, 'library', -17,11,.6,.5,4,w=6.0,d=4.0,h_wall=2.8,
+                     h_eave=3.6,h_ridge=5.2,n_cols=2,open_front=True,rear_window='back',col_name='建築')
     memorial = settle(build_hall,'memorial_hall',-14,20,0,0,0,w=4.8,d=3.3,
-                      h_wall=2.55,h_eave=2.55,h_ridge=1.45,n_cols=2,open_front=True,col_name='建築')
-    box('memorial_table',(3.25,.68,.12),(0,.66,1.45),material=M_WOOD,col_name='建築',parent=memorial)
-    for side in (-1,1):
-        box(f'memorial_table_leg_{side}',(.13,.53,.79),(side*1.37,.66,1.005),
-            material=M_WOOD,col_name='建築',parent=memorial)
+                      h_wall=2.55,h_eave=2.55,h_ridge=1.45,n_cols=2,open_front=True,rear_window='sides',col_name='建築')
+    build_room_furnishings(library,6.0,4.0,library=True)
+    build_room_furnishings(memorial,4.8,3.3,library=False)
 
     # ---- 東一軸（X≈+14）----
     settle(build_hall, 'juxian',    14, -9,  0.7,  0.6,  6, w=4.5, d=3.2, h_wall=2.2, h_eave=2.8, h_ridge=4.0, col_name='建築')
@@ -1484,12 +1680,13 @@ def build_scene():
     path_level=court_level-.035
     low_terrace=natural_height(4.7,-11)-.02
     mid_terrace=natural_height(4.6,-4.15)+.13
-    pave_terrace('temple_terrace_lower',(3.48,6.5,-12.70,-9.5),low_terrace,4,6)
-    pave_terrace('temple_terrace_middle',(3.25,6.65,-5.15,-3.03),mid_terrace,5,3)
+    pave_terrace('temple_terrace_lower',(3.48,6.5,-12.70,-9.5),low_terrace,4,6,retaining=True)
+    pave_terrace('temple_terrace_middle',(3.25,6.65,-5.15,-3.03),mid_terrace,5,3,retaining=True)
     rear_level=natural_height(0,12.5)+.15
     upper_level=natural_height(0,21.1)+.15
-    pave_terrace('temple_terrace_rear',(-7.5,8.0,10.55,14.1),rear_level,20,5)
-    pave_terrace('temple_terrace_upper',(-7.35,8.0,19.35,21.92),upper_level,20,4)
+    pave_terrace('temple_terrace_rear',(-7.5,8.0,10.55,14.1),rear_level,20,5,retaining=True)
+    pave_terrace('temple_terrace_upper',(-7.35,8.0,19.35,21.92),upper_level,20,4,retaining=True)
+    build_rear_gallery(rear_level)
     halfway=(rear_level+upper_level)/2
     pave_terrace('temple_terrace_rear_landing',(6.2,8.0,16.02,17.66),halfway,3,2)
     rear_steps = [
@@ -1503,7 +1700,8 @@ def build_scene():
     ]
     add_walk('meditation_hall_steps',meditation_steps,1.52)
     memorial_steps = [
-        (-7.15,19.68,upper_level),(-9.7,19.14,natural_height(-9.7,19.14)),
+        (-7.15,19.68,upper_level),(-7.86,19.53,upper_level-.06),
+        (-9.7,19.14,natural_height(-9.7,19.14)),
         (-11.3,17.19,natural_height(-11.3,17.19)),(-14,16.20,natural_height(-14,16.20)),
         (-14,18.0,memorial.location.z+.6)
     ]

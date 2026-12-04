@@ -5,19 +5,43 @@ const RAIN_STONE = new THREE.Color('#a3afb1');
 const SNOW_STONE = new THREE.Color('#dce2e4');
 const EFFECT_AREA = 34;
 
+function overcastSky() {
+  const width = 128, height = 64;
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const elevation = (y+.5) / height;
+    for (let x = 0; x < width; x++) {
+      const opening = Math.max(0,Math.cos(x/width*Math.PI*2 + .7)) ** 6;
+      const cloud = Math.exp(-((elevation-.64)**2) / .023);
+      const shade = 61 + 85*THREE.MathUtils.smoothstep(elevation,.43,.86) + 101*cloud*opening;
+      pixels.set([shade,shade+5,shade+10,255],(y*width+x)*4);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels,width,height);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createTempleWeather(scene, temple, groundColors) {
   const surfaces = new Map();
+  let rainSky;
   temple.traverse(object => {
     if (!object.isMesh) return;
     const roof = /_roof(?:_|$)|^sui_eave_|^(bell_tower|hanshi|drum_tower|yingta)_top/.test(object.name);
     const paving = /^(terrain|temple_terrace_|main_hall_court_|approach_(outer|inner)_|fenggan_deck_|visitor_path_|.*_steps_)/.test(object.name);
     if (!roof && !paving) return;
+    const wetStone = paving && !/^(terrain$)|_retaining_courses$/.test(object.name);
+    if (wetStone) object.receiveShadow = true;
     const variants = (Array.isArray(object.material) ? object.material : [object.material]).map(material => {
       // Roofs and paved areas may share materials with walls or timber elsewhere.
-      const key = `${material.uuid}:${roof}`;
+      const key = `${material.uuid}:${roof}:${wetStone}`;
       if (!surfaces.has(key)) {
         const surface = material.clone();
-        surfaces.set(key, { surface, color: surface.color.clone(), roughness: surface.roughness, map: surface.map, roof });
+        surfaces.set(key, { surface, color: surface.color.clone(), roughness: surface.roughness,
+          map: surface.map, envMap: surface.envMap, envMapIntensity: surface.envMapIntensity,
+          roof, wetStone });
       }
       return surfaces.get(key).surface;
     });
@@ -42,7 +66,8 @@ export function createTempleWeather(scene, temple, groundColors) {
     mode = next;
     rain.visible = next === 'rain';
     snow.visible = next === 'snow';
-    for (const { surface, color, roughness, map, roof } of surfaces.values()) {
+    if (next === 'rain') rainSky ??= overcastSky();
+    for (const { surface, color, roughness, map, envMap, envMapIntensity, roof, wetStone } of surfaces.values()) {
       surface.color.copy(color);
       surface.roughness = roughness;
       const nextMap = roof && next === 'snow' ? null : map;
@@ -52,7 +77,13 @@ export function createTempleWeather(scene, temple, groundColors) {
       }
       if (next === 'rain') {
         surface.color.multiply(RAIN_STONE);
-        surface.roughness = roof ? .43 : .31;
+        surface.roughness = roof ? .43 : wetStone ? .28 : roughness;
+      }
+      const nextEnv = wetStone && next === 'rain' ? rainSky : envMap;
+      if (surface.envMap !== nextEnv) {
+        surface.envMap = nextEnv;
+        surface.envMapIntensity = nextEnv === rainSky ? .72 : envMapIntensity;
+        surface.needsUpdate = true;
       }
       if (next === 'snow') {
         if (roof && map) surface.color.copy(SNOW_STONE);
