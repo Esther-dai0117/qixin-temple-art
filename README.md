@@ -4,6 +4,8 @@
 
 ## 秋景原畫互動樣片
 
+[觀看新版上香鏡頭《一炷秋光》](offline/incense-shot.mp4) · [下載新版離線樣片](offline/incense-shot.html?raw=1)。橫幅近景呈現拈香、入灰、鬆手與退手。
+
 [觀看《秋入山門》短片](offline/autumn-film.mp4) · [下載離線互動版](offline/autumn-film.html?raw=1)。開啟後點「步入山門」，走到殿前再點「拈香入爐」，即可觀看上香與禮拜。[開發入口](app/autumn-film.html)
 
 ## 離線整合版
