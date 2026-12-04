@@ -590,12 +590,14 @@ async function start() {
     resetFollow = false;
   }
 
+  let frameIncense;
   const applySize = () => {
     camera.aspect = canvas.clientWidth / canvas.clientHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     if (view === 'overview') fitOverview();
     if (view === 'meeting') focusEncounter();
+    if (view === 'incense') frameIncense?.();
   };
   window.addEventListener('resize', applySize);
   applySize();
@@ -644,6 +646,12 @@ async function start() {
       sticks.add(stick);
     }
     const center = censer.getWorldPosition(new THREE.Vector3());
+    frameIncense = () => {
+      const pullback = Math.max(1,.6/camera.aspect);
+      controls.target.copy(center).y += .72;
+      camera.position.copy(center).add(new THREE.Vector3(2.85*pullback,1.93,-.72*pullback));
+      controls.update();
+    };
     const selection = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const down = new THREE.Vector2();
@@ -672,9 +680,7 @@ async function start() {
       sun.shadow.autoUpdate = false;
       sun.shadow.needsUpdate = true;
       controls.enabled = true;
-      controls.target.copy(center).add(new THREE.Vector3(0,.76,0));
-      camera.position.copy(center).add(new THREE.Vector3(2.72,1.85,.58));
-      controls.update();
+      frameIncense();
     }
     incense.disabled = false;
     incense.onclick = lightIncense;
