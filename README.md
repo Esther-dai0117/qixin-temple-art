@@ -2,6 +2,10 @@
 
 [產品流程與執行規劃](docs/project-plan.md)
 
+## 秋景原畫互動樣片
+
+[觀看《秋入山門》短片](offline/autumn-film.mp4) · [下載離線互動版](offline/autumn-film.html?raw=1)。開啟後點「步入山門」，走到殿前再點「拈香入爐」，即可觀看上香與禮拜。[開發入口](app/autumn-film.html)
+
 ## 離線整合版
 
 - [下載離線單檔](offline/index.html?raw=1)。儲存為 `index.html` 後用瀏覽器開啟。全寺 3D 總覽、六處步行去向和各殿的立體場景均內嵌，許願與追思等紀錄保存於本機。
