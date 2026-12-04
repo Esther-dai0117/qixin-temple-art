@@ -28,6 +28,7 @@ export function createLayRitual(shrineModel) {
   }
 
   const mats = [];
+  const matRowZ = -.5;
   box(hall, [13,.14,14], [0,-.085,-.5], stone);
   for (let x=-5; x<=5; x++) for (let z=-5; z<=4; z++) {
     box(hall,[.99,.02,.99],[x,-.01,z],floor);
@@ -47,7 +48,7 @@ export function createLayRitual(shrineModel) {
     hall.add(shrine);
   }
   for (const x of [-1.32,-.66,0,.66,1.32]) {
-    mats.push(box(hall,[.56,.095,.55],[x,.048,-.5],cushion));
+    mats.push(box(hall,[.56,.095,.55],[x,.048,matRowZ],cushion));
   }
 
   mesh(meditationCushion,new THREE.CylinderGeometry(.42,.45,.108,40),cushion,0,.054,-.36);
@@ -63,8 +64,14 @@ export function createLayRitual(shrineModel) {
     figure.rotation.y = pose === 'sit' ? Math.PI : 0;
     if (pose === 'kneel') {
       figure.position.set(chosen.position.x, waiting ? 0 : .095, chosen.position.z - (waiting ? .68 : .13));
+    } else if (pose === 'sit') {
+      figure.position.set(0,.108,-.36);
     } else {
-      figure.position.set(0,pose === 'sit' ? .108 : 0,pose === 'sit' ? -.36 : -.96);
+      // Leave clear floor between the standing figure and the front of the mat.
+      figure.position.set(0,0,matRowZ-.75);
+      figure.updateWorldMatrix(true,true);
+      const floorY = figure.getWorldPosition(new THREE.Vector3()).y;
+      figure.position.y += floorY - new THREE.Box3().setFromObject(figure,true).min.y;
     }
   }
 

@@ -944,15 +944,16 @@ async function start() {
 
   function aimRitual() {
     const side = ritualAngle.getAttribute('aria-pressed') === 'true';
+    const portraitPalms = ritualPose === 'palms' && camera.aspect < .65;
     if (ritualPose === 'sit') {
       controls.target.copy(worldCenter(localRitual.figure)).y += .63;
       camera.position.copy(localRitual.stage.position).add(new THREE.Vector3(3.15,1.45,-2.3));
     } else if (side) {
       const position = localRitual.figure.position;
-      controls.target.set(position.x,.80,position.z+.05);
+      controls.target.set(position.x,portraitPalms ? .52 : .80,position.z+.05);
       camera.position.set(position.x+3.08,1.62,position.z-.45);
     } else {
-      controls.target.set(0,1.00,.53);
+      controls.target.set(0,portraitPalms ? .42 : 1.00,.53);
       camera.position.set(2.32,2.58,-5.8);
     }
     controls.update();
@@ -976,7 +977,7 @@ async function start() {
       const model = await ritualModels.get(url);
       if (request !== ritualRequest) return;
       model.scale.copy(currentModel.scale);
-      model.position.y = waiting || pose === 'palms' ? currentModel.position.y : 0;
+      model.position.y = waiting ? currentModel.position.y : 0;
       following = root.visible = false;
       status.hidden = true;
       ritualPose = pose;

@@ -37,9 +37,13 @@ test('the shipped temple model supports encounters and routes outside water and 
   } finally {
     hooks.deregister();
   }
-  const glb = await readFile(new URL('../out_temple/temple.glb', import.meta.url));
-  const buffer = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
-  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
+  const loader = new GLTFLoader();
+  async function loadScene(path) {
+    const glb = await readFile(new URL(path, import.meta.url));
+    const buffer = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
+    return (await loader.parseAsync(buffer, '')).scene;
+  }
+  const scene = await loadScene('../out_temple/temple.glb');
   scene.updateMatrixWorld(true);
 
   const shrine = scene.getObjectByName('main_hall_shrine');
@@ -58,6 +62,30 @@ test('the shipped temple model supports encounters and routes outside water and 
   assert.match(ritualSightline.intersectObject(ritualShrine)[0]?.object.name ?? '',
     /^shrine_(face|nose)$/, 'the ritual view faces the same model toward the cushions');
   assert.equal(ritual.mats.length, 5);
+  const matFront = new THREE.Box3().setFromObject(ritual.mats[2]).min.z;
+  for (const [role, height] of [['man',1.68],['woman',1.61]]) {
+    const asset = `../characters/laypeople/3d/${role}`;
+    const [standing, palms, kneeling] = await Promise.all(
+      ['','-palms','-kneel'].map(pose => loadScene(asset+pose+'.glb')));
+    const bounds = new THREE.Box3().setFromObject(standing);
+    const scale = height/(bounds.max.y-bounds.min.y);
+    palms.scale.setScalar(scale);
+    ritual.place('palms',palms,2,false);
+    ritual.stage.updateMatrixWorld(true);
+    const palmsBounds = new THREE.Box3().setFromObject(palms,true);
+    assert.ok(palmsBounds.max.z < matFront-.08, `${role}: standing figure clears the front of the mat`);
+    assert.ok(Math.abs(palmsBounds.min.y) < .04, `${role}: standing feet touch the floor`);
+    kneeling.scale.setScalar(scale);
+    for (const [index, mat] of ritual.mats.entries()) {
+      ritual.place('kneel',kneeling,index,false);
+      ritual.stage.updateMatrixWorld(true);
+      const matBounds = new THREE.Box3().setFromObject(mat);
+      const kneelBounds = new THREE.Box3().setFromObject(kneeling,true);
+      assert.ok(kneelBounds.intersectsBox(matBounds.clone().expandByScalar(.022)),
+        `${role}: kneeling pose meets the selected mat ${index+1}`);
+      assert.equal(ritual.figure.position.x,mat.position.x);
+    }
+  }
   for (const [room, focalPoint, surfacePoint] of [
     ['library','library_furnishings',[.36,1.33,-.52]],
     ['memorial_hall','memorial_table',[0,1.45,-.66]],
