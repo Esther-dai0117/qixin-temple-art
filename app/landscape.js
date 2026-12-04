@@ -6,6 +6,7 @@ import { createLayRitual } from './lay-ritual.js';
 import { playTempleBell, setupTempleVisits } from './temple-visits.js';
 import { encounterPoints, findEncounter, rollEncounter } from './landscape-encounters.js';
 import { createTempleWeather } from './landscape-weather.js';
+import { createPondDetails } from './landscape-pond.js';
 import { readVisitorRoutes } from './visitor-routes.js';
 
 const canvas = document.querySelector('canvas');
@@ -75,6 +76,7 @@ async function start() {
   scene.add(temple);
   temple.updateMatrixWorld(true);
   const visitorRoutes = readVisitorRoutes(temple);
+  const pondDetails = createPondDetails(temple);
   for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
 
   // ============================================================
@@ -193,6 +195,7 @@ async function start() {
   }
   function applySeason(season) {
     const palette = SEASON_PALETTES[season];
+    pondDetails.setSeason(season);
     scene.background.set(palette.background);
     for (const { material, group, index } of leafMaterials.values()) {
       const target = palette[group][index] ?? palette[group][0];
@@ -231,7 +234,11 @@ async function start() {
 
   const local = new THREE.Vector3();
   temple.traverse(obj => {
-    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post)|rear_gallery_|library_|memorial_)/.test(obj.name)) return;
+    if (!obj.isMesh || !/^(gate_(roof|pier|col|eave_plate|stone_skirt|architrave)|forecourt_rock_|fenggan_(rail|post)|pond_(long|end|post_caps|water)|rear_gallery_|library_|memorial_)/.test(obj.name)) return;
+    if (obj.name === 'pond_water') {
+      obj.receiveShadow = true;
+      return;
+    }
     obj.castShadow = true;
     obj.receiveShadow = true;
   });
@@ -542,7 +549,7 @@ async function start() {
   const cameraRay = new THREE.Raycaster();
   const obstacles = [];
   temple.traverse(obj => {
-    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|gate_leaf_board_|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
+    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|pond_(long|end)_(rail|post)|gate_leaf_board_|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
       obstacles.push({ obj, bounds: new THREE.Box3().setFromObject(obj) });
     }
   });
@@ -755,6 +762,7 @@ async function start() {
     if (meditation) updateMeditationTimer();
     if (!throughEyes) controls.update();
     weather.update(delta,controls.target);
+    pondDetails.update(delta,camera.position);
     updateAvatarLabel();
     roomFill.visible = view === 'destination' && roomLit;
     const showWalker = root.visible;
@@ -1195,7 +1203,7 @@ async function start() {
   });
   const destinations = {
     main: { name: '大雄寶殿', model: 'main_hall_base', camera: [7,4,8] },
-    pond: { name: '放生池', model: 'pond_water', camera: [7,4,7] },
+    pond: { name: '放生池', model: 'pond_water', camera: [5.35,1.52,3.8] },
     bell: { name: '鐘樓', model: 'temple_bell', camera: [2,.95,5] },
     meditation: { name: '禪堂', model: 'meditation_hall_base', camera: [8,4,8] },
     library: { name: '藏經閣', model: 'library_view_target', eye: 'library_view_eye' },

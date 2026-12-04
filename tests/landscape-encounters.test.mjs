@@ -133,6 +133,20 @@ test('the shipped temple model supports encounters and routes outside water and 
   }
 
   const network = readVisitorRoutes(scene);
+  const pondWater = scene.getObjectByName('pond_water');
+  const pondCenter = pondWater.getWorldPosition(new THREE.Vector3());
+  const pondStop = network.position('pond');
+  const poolRailing = scene.getObjectsByProperty('isMesh',true)
+    .filter(({name}) => /^pond_(long|end)_(post|rail|coping)|^pond_post_caps$/.test(name));
+  assert.ok(pondWater.material.transparent, 'pond surface shows the stone bed');
+  for (const eyeHeight of [1.46,1.53]) {
+    const eye = pondStop.clone();
+    eye.y = height(eye.x,eye.z,floors) + eyeHeight;
+    const towardWater = pondCenter.clone().sub(eye);
+    const view = new THREE.Raycaster(eye,towardWater.normalize());
+    assert.equal(view.intersectObjects([pondWater,...poolRailing],false)[0]?.object,
+      pondWater, 'visitor sees the open water over the rails from the pool stop');
+  }
   const stops = ['gate','pond','bell','main','meditation','library','memorial'];
   const sampled = new Set();
   for (const from of stops) for (const to of stops) {

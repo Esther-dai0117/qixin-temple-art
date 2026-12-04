@@ -27,6 +27,7 @@ def build():
         'qixin/visits': 'temple-visits.js',
         'qixin/encounters': 'landscape-encounters.js',
         'qixin/weather': 'landscape-weather.js',
+        'qixin/pond': 'landscape-pond.js',
         'qixin/routes': 'visitor-routes.js',
     }
     imports = {}

@@ -222,7 +222,14 @@ def make_materials():
     M_PILLAR = mat('M_pillar', '#99452b', rough=0.64)    # 鮮朱紅柱
     M_WALL   = mat('M_wall',   '#c8934d', rough=0.90)   # 淡赭黃牆
     M_STONE  = mat('M_stone',  '#a99a7e', rough=0.90)   # 白石台基
-    M_WATER  = mat('M_water',  '#3e7977', rough=0.32, metal=0.1)   # 青碧池水
+    M_WATER  = mat('M_water',  '#4e7366', rough=.27)
+    water_shader = next(node for node in M_WATER.node_tree.nodes
+                        if node.type == 'BSDF_PRINCIPLED')
+    water_shader.inputs['Alpha'].default_value = .62
+    if hasattr(M_WATER,'surface_render_method'):
+        M_WATER.surface_render_method = 'BLENDED'
+    else:
+        M_WATER.blend_method = 'BLEND'
     M_WOOD   = mat('M_wood',   '#684529', rough=0.73)   # 木構斗拱（暖赭）
 
 # ============================================================
@@ -698,19 +705,130 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
 # 5. 放生池
 # ============================================================
 def build_pond(loc, r=4.0):
-    g=bpy.data.objects.new('pond',None)
-    _link(g,None,loc)
-    to_col(g,'水系')
-    box('pond_basin',(2*r+.6,1.5*r+.6,.28),(0,0,.14),material=M_STONE,col_name='水系',parent=g)
-    box('pond_water',(2*r,1.5*r,.05),(0,0,.29),material=M_WATER,col_name='水系',parent=g)
+    layer = '水系'
+    pond = _link(bpy.data.objects.new('pond',None),None,loc)
+    to_col(pond,layer)
+    half_length = .75*r
+    waterline = .315
+    stone = mat('M_pond_balustrade','#b4aa94',rough=.88)
+    edge = mat('M_pond_coping','#a39a82',rough=.90)
+    bed = mat('M_pond_bed','#465041',rough=.97)
+    box('pond_basin',(2*r+.56,2*half_length+.56,.18),(0,0,.09),
+        material=bed,col_name=layer,parent=pond)
+    # One flat surface keeps the rim crisp and lets the submerged stone bed show through.
+    mesh = bpy.data.meshes.new('pond_water')
+    mesh.from_pydata([(-r,-half_length,0),(r,-half_length,0),(r,half_length,0),(-r,half_length,0)],
+                     [],[(0,1,2,3)])
+    mesh.update()
+    surface = _link(bpy.data.objects.new('pond_water',mesh),pond,(0,0,waterline))
+    surface.data.materials.append(M_WATER)
+    to_col(surface,layer)
+
+    # Keep the railing below standing eye height with open bays above the sill.
+    caps = LandscapeMesh()
+    def balustrade(axis, offset, span, bays):
+        stem = 'pond_long' if axis == 'x' else 'pond_end'
+        def point(across, along, height):
+            return (across,along,height) if axis == 'x' else (along,across,height)
+        def size(across, along, height):
+            return point(across,along,height)
+        side = 1 if offset > 0 else -1
+        box(f'{stem}_coping_{side}',size(.34,span+.30,.26),point(offset,0,.22),
+            material=edge,col_name=layer,parent=pond)
+        box(f'{stem}_rail_{side}',size(.17,span,.105),point(offset,0,.76),
+            material=stone,col_name=layer,parent=pond)
+        box(f'{stem}_rail_lower_{side}',size(.13,span,.080),point(offset,0,.469),
+            material=stone,col_name=layer,parent=pond)
+        for i in range(bays+1):
+            if axis == 'y' and i in (0,bays):
+                continue
+            along = span*(i/bays-.5)
+            box(f'{stem}_post_{side}_{i}',size(.214,.214,.51),point(offset,along,.605),
+                material=stone,col_name=layer,parent=pond)
+            caps.block((.255,.255,.067),point(offset,along,.873),0)
+            caps.foliage(point(offset,along,.968),(.085,.085,.087),0,random.Random(7),10)
+        for i in range(bays):
+            along = span*((i+.5)/bays-.5)
+            box(f'{stem}_post_panel_{side}_{i}',size(.085,.25,.26),point(offset,along,.605),
+                material=edge,col_name=layer,parent=pond)
+    # The inner faces meet just outside the water; corner posts belong to the sides.
     for side in (-1,1):
-        x,y=side*(r+.14),side*(.75*r+.14)
-        box(f'pond_long_rail_{side}',(.14,1.5*r,.15),(x,0,.68),material=M_STONE,col_name='水系',parent=g)
-        for i in range(-3,4):
-            box(f'pond_long_post_{side}_{i}',(.15,.15,.57),(x,i*.75,.48),material=M_STONE,col_name='水系',parent=g)
-        for i in (-3,-2,2,3):
-            box(f'pond_end_post_{side}_{i}',(.16,.16,.57),(i*.94,y,.48),material=M_STONE,col_name='水系',parent=g)
-    return g
+        balustrade('x',side*(r+.14),2*(half_length+.14),6)
+        balustrade('y',side*(half_length+.14),2*(r+.14),8)
+    caps.build('pond_post_caps',[stone],(0,0,0),pond,layer)
+
+    rng = random.Random(921)
+    pebbles = LandscapeMesh()
+    for i in range(180):
+        x,y = rng.uniform(-r+.13,r-.13),rng.uniform(-half_length+.11,half_length-.11)
+        width = rng.uniform(.075,.28)
+        pebbles.foliage((x,y,.187),(width,width*.68,rng.uniform(.018,.047)),i%3,rng,7)
+    pebbles.build('pond_pebble_bed',[
+        mat('M_pond_pebble_green','#65705a'), mat('M_pond_pebble_gray','#7d7a64'),
+        mat('M_pond_pebble_silt','#595c4c'),
+    ],(0,0,0),pond,layer)
+    build_pond_plants(pond,r,half_length,waterline,layer)
+    build_pond_koi(pond,layer)
+    return pond
+
+
+def build_pond_plants(pond, r, half_length, waterline, layer):
+    rng = random.Random(473)
+    disks, stalks, blooms = LandscapeMesh(), LandscapeMesh(), LandscapeMesh()
+    for side in (-1,1):
+        for i in range(13):
+            x = side*(r-rng.uniform(.32,1.29))
+            y = rng.uniform(-half_length+.38,half_length-.35)
+            z = waterline+rng.uniform(.055,.43)
+            radius = rng.uniform(.155,.315)
+            turn = rng.uniform(0,math.tau)
+            center = (x,y,z+.013)
+            stalks.limb((x-.13,y+.06,waterline-.03),(x,y,z),.011,.007,6)
+            start = len(disks.vertices)
+            disks.vertices.append(center)
+            for j in range(17):
+                angle = turn+j*math.tau/16
+                reach = radius*(.56 if j in (0,16) else rng.uniform(.89,1.08))
+                disks.vertices.append((x+reach*math.cos(angle),y+reach*math.sin(angle),
+                                       z+reach*.17*math.cos(angle+turn)+rng.uniform(-.022,.018)))
+            for j in range(16):
+                disks.faces.append((start,start+j+1,start+j+2))
+                disks.colors.append(i%2)
+            if i%4 == 0:
+                tip = (x+.14,y+.085,z+.21)
+                stalks.limb((x,y,waterline),tip,.010,.007,6)
+                blooms.foliage(tip,(.061,.061,.057),0,rng)
+                for j in range(6):
+                    angle = math.tau*j/6
+                    blooms.foliage((tip[0]+.052*math.cos(angle),tip[1]+.052*math.sin(angle),tip[2]+.014),
+                                   (.038,.038,.056),1,rng,7)
+    leaves = [mat('M_pond_lotus_0','#b39a59',rough=.87),mat('M_pond_lotus_1','#997846',rough=.89)]
+    for material in leaves:
+        material.use_backface_culling = False
+    disks.build('pond_lotus_leaves',leaves,(0,0,0),pond,layer)
+    stalks.build('pond_lotus_stalks',[mat('M_pond_stalk','#85744e')],(0,0,0),pond,layer)
+    blooms.build('pond_lotus_blooms',[
+        mat('M_pond_bloom_0','#b0884c'), mat('M_pond_bloom_1','#d1a65d'),
+    ],(0,0,0),pond,layer)
+
+
+def build_pond_koi(pond,layer):
+    ivory = mat('M_pond_koi_ivory','#ded3b4',rough=.58)
+    orange = mat('M_pond_koi_orange','#c36b42',rough=.58)
+    for i,(x,y,angle) in enumerate(((-1.19,.28,.64),(.36,-.92,1.3),(1.33,1.18,-.56))):
+        koi = _link(bpy.data.objects.new(f'pond_koi_{i}',None),pond,(x,y,.26),(0,0,angle))
+        to_col(koi,layer)
+        mesh = LandscapeMesh()
+        profile = ((-.26,.011),(-.17,.041),(-.045,.069),(.065,.062),(.16,.038),(.22,.012))
+        rings = [[(along,radius*math.cos(j*math.tau/9),radius*.49*math.sin(j*math.tau/9))
+                  for j in range(9)] for along,radius in profile]
+        # The rings advance along X; each ring's winding faces down the length of the fish.
+        mesh.rings(rings,0)
+        for stripe in (3+i*2,4+i*2,29,30,31,32,33,34,35):
+            mesh.colors[stripe] = 1
+        mesh.rings([[(-.23,-.022,-.002),(-.23,.022,-.002),(-.23,0,.014)],
+                    [(-.36,-.09,-.006),(-.36,.09,-.006),(-.37,0,.016)]],1)
+        mesh.build(f'pond_koi_body_{i}',[ivory,orange],(0,0,0),koi,layer)
 
 def add_walk(name,points,width):
     """Level treads and retaining depth, with the same elevations in the terrain mesh."""
@@ -1757,6 +1875,7 @@ PREVIEW_VIEWS = (
     ('gate', (29.45, -26.52, 3.75), (22.9, -25.95, 3.32), 21),
     ('main_hall', (1.25, -9.4, 11.2), (0, 5.1, 11.1), 30),
     ('forecourt', (42, -32.2, 12.5), (25.0, -31.4, 2.3), 34),
+    ('pond', (6.45, -23.45, 6.75), (0, -18, 4.27), 29),
 )
 
 
