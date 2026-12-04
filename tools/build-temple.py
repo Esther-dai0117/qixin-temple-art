@@ -1793,6 +1793,63 @@ def finish_forecourt():
 # ============================================================
 # 6. 主場景（國清寺五軸，山門朝東，其餘院落依山錯落）
 # ============================================================
+# ============================================================
+# 6b. 山門門內連廊（G4：門洞後一列朱柱灰瓦長廊，透視收進院內）
+# ============================================================
+def corridor_span(name, a, b, floor, layer='門內連廊'):
+    """一段直廊：兩側朱柱、柱礎、額枋與雙坡灰瓦頂，沿 a→b 鋪設。"""
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    if length < .05:
+        return None
+    g = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(g)
+    g.location = ((ax + bx) / 2, (ay + by) / 2, floor)
+    # 局部 +Y 對齊行進方向（與 add_walk 同一套角度約定）
+    g.rotation_euler = (0, 0, math.atan2(-dx, dy))
+    to_col(g, layer)
+
+    half = 1.25          # 柱中線半距；石板路半寬約 .92，柱立於路外
+    col_h = 1.95         # 柱高（含柱礎）
+    bays = max(2, round(length / 1.55))
+    for i in range(bays + 1):
+        y = -length / 2 + length * i / bays
+        for s in (-1, 1):
+            cyl(f'{name}_col_{i}_{s}', .13, col_h, (s * half, y, col_h / 2),
+                12, M_PILLAR, layer, parent=g)
+            cyl(f'{name}_foot_{i}_{s}', .20, .17, (s * half, y, .085),
+                12, M_STONE, layer, parent=g)
+        box(f'{name}_beam_{i}', (2 * half + .30, .19, .22), (0, y, col_h + .12),
+            material=M_WOOD, col_name=layer, parent=g)
+
+    eave = col_h + .23
+    rise = .48
+    run = half + .42
+    pitch = math.atan2(rise, run)
+    slope = math.hypot(run, rise)
+    for s in (-1, 1):
+        box(f'{name}_roof_{s}', (slope, length + .34, .15),
+            (s * run / 2, 0, eave + rise / 2), (0, s * pitch, 0),
+            M_ROOF, layer, parent=g)
+    box(f'{name}_ridge', (.17, length + .38, .20), (0, 0, eave + rise + .02),
+        material=M_ROOF, col_name=layer, parent=g)
+    return g
+
+
+def build_gate_corridor(gate):
+    """門內石板軸線上的長廊：門洞後先直段，再隨路轉向放生池。"""
+    gx, gy, gz = gate.location
+    turn = gate.rotation_euler.z
+    inward = Vector((math.sin(turn), -math.cos(turn)))   # -forward，朝寺內
+    start = (gx + inward.x * 1.75, gy + inward.y * 1.75)
+    bend = (16.3, gy)
+    end = (10.8, -23.8)
+    corridor_span('gate_corridor_front', start, bend, gz + .55)
+    corridor_span('gate_corridor_rear', bend, end, gz + .65)
+
+
 def build_scene():
     wipe()
     make_materials()
@@ -1863,6 +1920,7 @@ def build_scene():
 
     # ---- 山門（在東南側，朝東）----
     gate=settle(build_hall,'gate',22,-26,0,0,-87,w=6.0,d=2.6,h_wall=2.8,h_eave=3.0,h_ridge=2.1,col_name='建築',passage=True)
+    build_gate_corridor(gate)
     gate_to_pond = build_forecourt(gate,pond_level,maitreya)
     hx,hy,hz=main.location
     court_level=hz-.025
