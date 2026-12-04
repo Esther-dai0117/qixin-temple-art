@@ -16,6 +16,7 @@
   button, select, input { font: inherit; min-height: 44px; }
   button, select { cursor: pointer; }
   button:disabled { opacity: .6; cursor: default; }
+  #walk-camera[aria-pressed="true"] { background: #41503c; }
   [hidden] { display: none !important; }
   #ritual-controls { display: contents; }
   body.ritual-view :is(#forecourt,#walk,#incense,#speed) { display: none; }
@@ -59,6 +60,7 @@
   <button id="edit-avatar-name" hidden>自定名字</button>
   <button id="walk" disabled>從石橋步行</button>
   <button id="skip-walk" hidden>直接抵達</button>
+  <button id="walk-camera" hidden aria-pressed="true" title="切換第一視角與跟拍">第一視角</button>
   <button id="incense" disabled aria-pressed="false">殿前點香</button>
   <button id="speed" disabled aria-pressed="false">慢放 ½</button>
   <select id="weather" disabled aria-label="天氣">

@@ -14,6 +14,7 @@ const overview = document.getElementById('overview');
 const forecourt = document.getElementById('forecourt');
 const walk = document.getElementById('walk');
 const skipWalk = document.getElementById('skip-walk');
+const walkCamera = document.getElementById('walk-camera');
 const walker = document.getElementById('walker');
 const speed = document.getElementById('speed');
 const incense = document.getElementById('incense');
@@ -501,6 +502,7 @@ async function start() {
   }
 
   let gait, following = false, phase = 'ready', resetFollow = true;
+  let firstPerson = true;
   let guidedDestination = null;
   let lastStop = 'gate';
   let view = 'overview';
@@ -570,6 +572,21 @@ async function start() {
   }
   function follow(delta) {
     const yaw = root.rotation.y;
+    if (firstPerson) {
+      // Stay over the walker's footprint so columns and walls beside the path
+      // cannot slide between the lens and the route.
+      const moving = phase === 'walking' && gait.step?.lead;
+      const stepLift = moving ? .018 * Math.sin(Math.PI * gait.step.elapsed / gait.step.duration) ** 2 : 0;
+      const eye = root.position.y + roles[currentRole].height - .15 + stepLift;
+      const easedEye = THREE.MathUtils.lerp(camera.position.y,eye,1-Math.exp(-12*delta));
+      camera.position.set(root.position.x,
+        resetFollow ? eye : THREE.MathUtils.clamp(easedEye,eye-.12,eye+.12),root.position.z);
+      controls.target.copy(camera.position).add(frameOffset.set(6*Math.sin(yaw),-.36,6*Math.cos(yaw)));
+      camera.lookAt(controls.target);
+      aimLocalLight(root.position);
+      resetFollow = false;
+      return;
+    }
     local.set(root.position.x, root.position.y + 1.08, root.position.z);
     if (resetFollow || local.distanceToSquared(lastCameraCheck) > .3**2 || Math.abs(yaw-lastHeading) > .23) {
       shoulderView(frameOffset, yaw, shoulder);
@@ -585,13 +602,23 @@ async function start() {
       lastHeading = yaw;
     }
     shoulderView(frameOffset, yaw, shoulder);
-    frameOffset.sub(local).setLength(Math.max(1.15, cameraDistance-.26)).add(local);
-    const blend = resetFollow ? 1 : 1 - Math.exp(-4 * delta);
+    frameOffset.sub(local).setLength(Math.max(.28, cameraDistance-.26)).add(local);
+    const blend = resetFollow || camera.position.distanceTo(local) > cameraDistance
+      ? 1 : 1 - Math.exp(-4 * delta);
     camera.position.lerp(frameOffset, blend);
     controls.target.lerp(local, blend);
     aimLocalLight(root.position);
     resetFollow = false;
   }
+
+  walkCamera.onclick = () => {
+    if (view !== 'walk') return;
+    firstPerson = !firstPerson;
+    walkCamera.setAttribute('aria-pressed',String(firstPerson));
+    controls.enabled = !firstPerson && !following;
+    resetFollow = true;
+    follow(0);
+  };
 
   let frameIncense;
   const applySize = () => {
@@ -707,7 +734,7 @@ async function start() {
     if (phase === 'pausing' && !gait.busy) {
       phase = 'paused';
       following = false;
-      controls.enabled = true;
+      controls.enabled = !firstPerson;
       walk.textContent = '繼續步行';
       walk.disabled = false;
       if (!guidedDestination) {
@@ -718,13 +745,22 @@ async function start() {
     if (phase === 'walking' && !gait.busy) {
       finishWalking();
     }
-    if (following) follow(delta);
+    const throughEyes = view === 'walk' && firstPerson;
+    const lens = throughEyes ? (camera.aspect < .75 ? 66 : 50) : 43;
+    if (camera.fov !== lens) {
+      camera.fov = lens;
+      camera.updateProjectionMatrix();
+    }
+    if (view === 'walk' && (following || throughEyes)) follow(delta);
     if (meditation) updateMeditationTimer();
-    controls.update();
+    if (!throughEyes) controls.update();
     weather.update(delta,controls.target);
     updateAvatarLabel();
     roomFill.visible = view === 'destination' && roomLit;
+    const showWalker = root.visible;
+    if (throughEyes) root.visible = false;
     renderer.render(scene, camera);
+    root.visible = showWalker;
   });
 
   const roles = {
@@ -740,7 +776,8 @@ async function start() {
   function updateAvatarLabel() {
     const name = readRecord().avatarName;
     const figure = view === 'ritual' ? localRitual.figure : root.visible && root;
-    avatarLabel.hidden = !name || !figure || !currentRole || currentRole === 'elder';
+    avatarLabel.hidden = !name || !figure || !currentRole || currentRole === 'elder' ||
+      (view === 'walk' && firstPerson);
     if (avatarLabel.hidden) return;
     labelPosition.set(0,(view === 'ritual' ? ritualHeight : roles[currentRole].height) + .09,0);
     camera.updateMatrixWorld();
@@ -907,6 +944,8 @@ async function start() {
     root.visible = true;
     following = resetFollow = true;
     view = 'walk';
+    walkCamera.hidden = false;
+    controls.minDistance = .28;
     controls.enabled = false;
     sun.castShadow = true;
     sun.shadow.autoUpdate = true;
@@ -982,6 +1021,8 @@ async function start() {
       status.hidden = true;
       ritualPose = pose;
       view = 'ritual';
+      walkCamera.hidden = true;
+      controls.minDistance = 2;
       document.body.classList.add('ritual-view');
       const isSit = pose === 'sit' && !waiting;
       temple.visible = isSit;
@@ -1164,6 +1205,8 @@ async function start() {
     if (currentModel?.parent === root) gait.resetStance();
     following = false;
     phase = 'ready';
+    walkCamera.hidden = true;
+    controls.minDistance = 2;
     guidedDestination = null;
     skipWalk.hidden = true;
     if (!gait) return;
