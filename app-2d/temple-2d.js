@@ -1,4 +1,4 @@
-const naturalGait = {"man":[[97,10,172,417,92,89],[389,10,170,416,87,88],[704,11,167,406,85,82],[1017,10,170,415,84,91],[110,450,177,415,80,77],[401,450,180,415,80,81],[714,450,176,411,77,90],[1024,450,180,415,81,83]],"woman":[[101,10,148,415,80,83],[400,10,150,412,77,79],[726,10,147,413,74,63],[1056,10,154,413,74,70],[105,450,146,415,76,80],[407,450,148,413,71,72],[733,450,144,413,68,75],[1052,450,163,414,79,81]]};
+'use strict';
 
 const ritualTracks = {"man":[[104,3,107,327,49,56],[441,2,102,327,43,50],[747,50,146,280,112,68],[1102,3,101,326,46,51],[89,354,130,296,71,54],[414,363,136,287,70,53],[718,489,241,162,88,41],[1076,363,136,287,70,52]],"woman":[[107,9,137,431,62,68],[392,10,136,430,58,66],[697,66,191,374,151,94],[1055,10,134,430,56,64],[71,467,179,403,100,68],[370,488,186,380,78,79],[660,672,287,193,130,60],[1032,489,186,379,78,80]]};
 
@@ -16,26 +16,13 @@ const visit = byId('visit');
 const choose = byId('choose');
 const guide = byId('guide');
 const roleForm = byId('role-form');
-const walkFigure = byId('walk-figure');
+const walking = byId('walking');
+const walkingView = byId('walking-view');
+const walkingTitle = byId('walking-title');
+const firstPerson = createTempleWalk(walkingView,walkingTitle);
+const offering = createIncenseOffering(byId('incense-view'));
 const ritualFigure = byId('ritual-figure');
-const walkControls = document.querySelector('.walk-controls');
-const mapWorld = document.querySelector('.map-world');
-const gateForeground = mapWorld.querySelector('img').cloneNode();
-gateForeground.alt = '';
-gateForeground.className = 'gate-foreground';
-gateForeground.hidden = true;
-mapWorld.append(gateForeground);
-const mapHits = [...overview.querySelectorAll('[data-destination]')];
 const mats = [...document.querySelectorAll('[data-mat]')];
-const segments = [[66.8,74.9],[67.2,72.5],[65.8,68.3],[64.9,65.4],[54.8,65.1],[50.9,62.9],[49.4,59.5],[52.8,56.9],[57.2,55.2],[55.4,52.6],[53.7,50.3],[52.2,47.7]]
-  .slice(1).reduce((legs, end) => {
-    const start = legs.at(-1)?.end ?? [66.8,74.9];
-    const length = Math.hypot((end[0]-start[0])*11.22,(end[1]-start[1])*14.02);
-    legs.push({start,end,length,offset: (legs.at(-1)?.offset ?? 0)+(legs.at(-1)?.length ?? 0)});
-    return legs;
-  }, []);
-const routeLength = segments.at(-1).offset + segments.at(-1).length;
-const gaitOrder = [1,0,2,3,5,4,6,7];
 const emptyVisitor = { role: '', name: '' };
 const idleRecord = () => ({ version: 1, avatar: null, actions: [], lamps: [], sound: true });
 const nameCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-Hant') : null;
@@ -47,6 +34,11 @@ let selectedMat = -1;
 let ritualFrame = 0;
 let ritualPending = '';
 let ritualComplete = false;
+let incenseDone = false;
+let incenseSavePending = false;
+let incenseTimer = 0;
+let visitGeneration = 0;
+let sightDrag;
 
 function readLocal(key) {
   try { return JSON.parse(localStorage.getItem(key)); }
@@ -73,7 +65,7 @@ if (Object.hasOwn(roles, storedProfile?.role)) {
 }
 
 function showScene(scene, focus = scene) {
-  for (const panel of [entrance,corridor,overview,visit]) panel.hidden = panel !== scene;
+  for (const panel of [entrance,corridor,overview,walking,visit]) panel.hidden = panel !== scene;
   focus.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -121,69 +113,50 @@ function sprite(canvas, image, pose, referenceHeight, size, mirror = false, anch
   context.restore();
 }
 
-function drawWalker(distance, paused = false) {
-  const leg = segments.find(part => distance <= part.offset + part.length) ?? segments.at(-1);
-  const t = (distance-leg.offset)/leg.length;
-  const [x,y] = leg.start.map((value,index) => value+(leg.end[index]-value)*t);
-  walkFigure.style.left = x+'%';
-  walkFigure.style.top = y+'%';
-  gateForeground.hidden = !activeVisitor.role || y > 73.2 || y < 64;
-  mapWorld.style.transformOrigin = x+'% '+y+'%';
-  mapWorld.style.transform = walk?.zoom ? 'scale(1.65)' : '';
-  const role = activeVisitor.role;
-  if (!role) return;
-  const mirror = leg.end[0] < leg.start[0];
-  if (paused) {
-    const poses = ritualTracks[role];
-    sprite(walkFigure,byId('ritual-'+role),poses[0],poses[0][3],70,mirror);
-    return;
-  }
-  const atlas = naturalGait[role];
-  const stride = Math.floor(distance/5.7)%8;
-  const reverseStride = role === 'woman' && stride >= 4;
-  const pose = atlas[gaitOrder[reverseStride ? stride-4 : stride]];
-  sprite(walkFigure,byId('gait-'+role),pose,atlas[0][3],70,mirror !== reverseStride,5);
-}
-
 function stopWalking() {
   if (walk) cancelAnimationFrame(walk.frame);
   walk = undefined;
-  walkControls.hidden = walkFigure.hidden = gateForeground.hidden = true;
-  mapWorld.style.transform = '';
-  for (const button of mapHits) button.disabled = false;
-  byId('change-role').disabled = false;
+  sightDrag = undefined;
+  byId('look-hint').hidden = true;
   byId('pace').setAttribute('aria-pressed','false');
-  byId('zoom').setAttribute('aria-pressed','false');
   byId('pause').textContent = '停留';
 }
 
 function tickWalk(now) {
-  if (!walk || walk.paused) return;
-  const elapsed = walk.last === null ? 0 : Math.min((now-walk.last)/1000,.05);
+  if (!walk || !walk.ready || walk.paused) return;
+  const seconds = walk.last === null ? 0 : Math.min((now-walk.last)/1000,.06);
   walk.last = now;
-  walk.distance = Math.min(routeLength,walk.distance+elapsed*(walk.slow ? 24 : 48));
-  drawWalker(walk.distance);
-  if (walk.distance === routeLength) {
+  walk.distance = Math.min(firstPerson.distance,walk.distance+seconds*(walk.slow ? .66 : 1.32));
+  firstPerson.paint(walk.distance);
+  if (walk.distance >= firstPerson.distance) {
     showVisit('main');
   } else {
     walk.frame = requestAnimationFrame(tickWalk);
   }
 }
 
-function startDestination(id) {
+async function startDestination(id) {
   if (id !== 'main') {
     showVisit(id);
     return;
   }
-  showMap();
-  for (const button of mapHits) button.disabled = true;
-  byId('change-role').disabled = true;
-  walkControls.hidden = false;
-  walkFigure.hidden = !activeVisitor.role;
-  walk = { distance: 0, paused: false, slow: false, zoom: false, last: null, frame: 0 };
-  drawWalker(0,true);
-  byId('pause').focus({ preventScroll: true });
-  walk.frame = requestAnimationFrame(tickWalk);
+  if (guide.open) guide.close();
+  stopWalking();
+  incenseDone = incenseSavePending = false;
+  firstPerson.reset();
+  const trip = walk = { distance: 0, paused: false, slow: false, ready: false, last: null, frame: 0 };
+  walkingTitle.textContent = '山門石階';
+  showScene(walking,walkingTitle);
+  try {
+    await firstPerson.ready();
+  } catch {
+    if (walk === trip) walkingTitle.textContent = '沿途畫面未能載入，可直接抵達';
+    return;
+  }
+  if (walk !== trip) return;
+  trip.ready = true;
+  firstPerson.paint(0);
+  if (!trip.paused) trip.frame = requestAnimationFrame(tickWalk);
 }
 
 function paintRitual(pose) {
@@ -198,11 +171,14 @@ function paintRitual(pose) {
 }
 
 function updateVisit() {
-  const title = currentVisit === 'hall' ? '大雄寶殿內' : destinations[currentVisit];
+  const title = { hall: '大雄寶殿內', incense: '殿前香爐' }[currentVisit] ?? destinations[currentVisit];
   byId('visit-title').textContent = title;
   for (const art of visit.querySelectorAll('img')) art.hidden = art.id !== 'art-'+currentVisit;
-  for (const key of ['main','hall','zen']) byId(key+'-actions').hidden = currentVisit !== key;
+  for (const key of ['main','hall','zen','incense']) byId(key+'-actions').hidden = currentVisit !== key;
   byId('bodhi').hidden = currentVisit !== 'zen';
+  byId('incense-view').hidden = currentVisit !== 'incense';
+  byId('censer').hidden = currentVisit !== 'main';
+  byId('planted-incense').hidden = currentVisit !== 'main' || !incenseDone;
   mats[0].parentElement.hidden = currentVisit !== 'hall';
   const hasRole = !!activeVisitor.role;
   byId('choose-ritual-role').hidden = hasRole || !['main','hall'].includes(currentVisit);
@@ -212,12 +188,14 @@ function updateVisit() {
     button.disabled = !hasRole || !!ritualPending || ritualComplete;
     button.setAttribute('aria-pressed',String(selectedMat === index));
   }
-  if (currentVisit === 'main') paintRitual(0);
   if (currentVisit === 'zen') paintBodhi();
 }
 
 function resetRitual() {
+  visitGeneration++;
   cancelAnimationFrame(ritualFrame);
+  cancelAnimationFrame(incenseTimer);
+  incenseTimer = 0;
   ritualFrame = 0;
   selectedMat = -1;
   ritualPending = '';
@@ -235,23 +213,75 @@ function showVisit(id) {
   showScene(visit,byId('visit-title'));
 }
 
-function saveRitual(kind) {
+function recordAction(kind) {
   const record = readRecord();
   const time = Date.now();
   const action = { id: globalThis.crypto?.randomUUID?.() || time+'-'+Math.random().toString(36).slice(2), kind, time };
   if (kind === 'bow') action.mat = selectedMat + 1;
   try {
     localStorage.setItem(recordKey,JSON.stringify({ ...record,actions: [...record.actions,action] }));
-    ritualComplete = true;
     byId('visit-status').textContent = record.actions.length
       ? '行持已記下，小菩提樹添了一片葉。'
       : '行持已記下，小菩提樹長出了新芽。';
+    return true;
   } catch {
     byId('visit-status').textContent = '行持未能儲存，請再試一次。';
+    return false;
   }
+}
+
+function saveRitual(kind) {
+  ritualComplete = recordAction(kind);
   ritualPending = '';
   updateVisit();
   paintRitual(kind === 'bow' ? 7 : 1);
+}
+
+function saveIncense() {
+  incenseDone = recordAction('incense');
+  incenseSavePending = !incenseDone;
+  const button = byId('offer-incense');
+  button.disabled = incenseDone;
+  button.textContent = incenseDone ? '已上三炷香' : '重試儲存';
+}
+
+async function openIncense() {
+  showVisit('incense');
+  const generation = visitGeneration;
+  const button = byId('offer-incense');
+  button.disabled = true;
+  button.textContent = incenseDone ? '已上三炷香' : '點三炷香';
+  try {
+    await offering.ready();
+  } catch {
+    if (generation === visitGeneration) byId('visit-status').textContent = '香爐畫面未能載入。';
+    return;
+  }
+  if (generation !== visitGeneration) return;
+  offering.paint(incenseDone || incenseSavePending ? offering.duration : 0);
+  button.disabled = incenseDone;
+  if (incenseSavePending) button.textContent = '重試儲存';
+}
+
+function offerIncense() {
+  if (currentVisit !== 'incense' || incenseDone || incenseTimer) return;
+  if (incenseSavePending) { saveIncense(); return; }
+  const button = byId('offer-incense');
+  button.disabled = true;
+  button.textContent = '正在上香';
+  byId('visit-status').textContent = '';
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let elapsed = 0;
+  let last;
+  function advance(now) {
+    if (last !== undefined) elapsed += Math.min((now-last)/1000,.1);
+    last = now;
+    const time = reducedMotion ? offering.duration : Math.min(elapsed*1.8,offering.duration);
+    offering.paint(time);
+    if (time >= offering.duration) { incenseTimer = 0; saveIncense(); }
+    else incenseTimer = requestAnimationFrame(advance);
+  }
+  incenseTimer = requestAnimationFrame(advance);
 }
 
 function ritual(kind) {
@@ -321,13 +351,14 @@ for (const button of document.querySelectorAll('[data-destination]')) {
 byId('pause').onclick = () => {
   if (!walk) return;
   walk.paused = !walk.paused;
+  byId('look-hint').hidden = !walk.paused;
   byId('pause').textContent = walk.paused ? '繼續步行' : '停留';
   if (walk.paused) {
     cancelAnimationFrame(walk.frame);
-    drawWalker(walk.distance,true);
+    firstPerson.paint(walk.distance);
   } else {
     walk.last = null;
-    walk.frame = requestAnimationFrame(tickWalk);
+    if (walk.ready) walk.frame = requestAnimationFrame(tickWalk);
   }
 };
 byId('pace').onclick = () => {
@@ -335,13 +366,38 @@ byId('pace').onclick = () => {
   walk.slow = !walk.slow;
   byId('pace').setAttribute('aria-pressed',String(walk.slow));
 };
-byId('zoom').onclick = () => {
-  if (!walk) return;
-  walk.zoom = !walk.zoom;
-  byId('zoom').setAttribute('aria-pressed',String(walk.zoom));
-  drawWalker(walk.distance,walk.paused);
-};
+byId('walk-back').onclick = showMap;
 byId('arrive').onclick = () => showVisit('main');
+function lookAround(dx,dy) {
+  if (!walk?.ready) return;
+  firstPerson.look(dx,dy);
+  firstPerson.paint(walk.distance);
+}
+walkingView.addEventListener('pointerdown',event => {
+  if (!walk?.ready || !event.isPrimary) return;
+  sightDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  walkingView.setPointerCapture(event.pointerId);
+});
+walkingView.addEventListener('pointermove',event => {
+  if (sightDrag?.id !== event.pointerId) return;
+  lookAround((sightDrag.x-event.clientX)/walkingView.clientWidth*.32,
+    (sightDrag.y-event.clientY)/walkingView.clientHeight*.35);
+  sightDrag.x = event.clientX;
+  sightDrag.y = event.clientY;
+});
+walkingView.addEventListener('lostpointercapture',() => { sightDrag = undefined; });
+walkingView.addEventListener('keydown',event => {
+  const delta = { ArrowLeft: [-.045,0], ArrowRight: [.045,0], ArrowUp: [0,-.03], ArrowDown: [0,.03] }[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  lookAround(...delta);
+});
+new ResizeObserver(() => {
+  if (walk?.ready) firstPerson.paint(walk.distance);
+}).observe(walkingView);
+byId('open-incense').onclick = byId('censer').onclick = openIncense;
+byId('offer-incense').onclick = offerIncense;
+byId('leave-incense').onclick = () => showVisit('main');
 byId('back-map').onclick = () => { resetRitual(); showMap(); };
 byId('choose-ritual-role').onclick = chooseVisitor;
 byId('enter-hall').onclick = () => showVisit('hall');

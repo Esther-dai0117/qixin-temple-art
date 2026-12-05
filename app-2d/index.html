@@ -7,6 +7,8 @@
 <link rel="icon" href="data:,">
 <title>棲心聖境</title>
 <link rel="stylesheet" href="temple-2d.css">
+<script src="first-person.js" defer></script>
+<script src="incense-offering.js" defer></script>
 <script src="temple-2d.js" defer></script>
 </head>
 <body>
@@ -44,7 +46,7 @@
       <button type="button" id="back">回山門過道</button>
       <h1 id="map-title" tabindex="-1">全寺導覽</h1>
     </header>
-    <div class="map"><div class="map-world">
+    <div class="map">
       <img class="art" src="../maps/temple-2d-autumn-ancient-trees.png" width="1122" height="1402" alt="棲心聖境秋景鳥瞰。山門、放生池和殿堂沿山排列，古松、水杉和銀杏散布於院落之間。">
       <button class="map-hit" type="button" data-destination="main" style="--x:51.5%;--y:43%;--w:29%;--h:11%" aria-label="前往大雄寶殿"></button>
       <button class="map-hit" type="button" data-destination="pond" style="--x:60.5%;--y:61%;--w:19%;--h:8%" aria-label="前往放生池"></button>
@@ -52,18 +54,25 @@
       <button class="map-hit" type="button" data-destination="zen" style="--x:80%;--y:47%;--w:13%;--h:6%" aria-label="前往禪堂"></button>
       <button class="map-hit" type="button" data-destination="library" style="--x:77%;--y:29%;--w:12%;--h:9%" aria-label="前往藏經閣"></button>
       <button class="map-hit" type="button" data-destination="memorial" style="--x:20%;--y:38%;--w:14%;--h:7%" aria-label="前往追思堂"></button>
-      <canvas id="walk-figure" class="walk-figure" width="160" height="180" aria-hidden="true" hidden></canvas>
-      </div>
     </div>
     <footer class="controls map-controls">
       <p id="visitor"></p>
-      <div class="walk-controls" hidden>
-        <button type="button" id="pause">停留</button>
-        <button type="button" id="pace" aria-pressed="false">半速</button>
-        <button type="button" id="zoom" aria-pressed="false">近看</button>
-        <button type="button" id="arrive">直接抵達</button>
-      </div>
       <button type="button" id="change-role" data-enter>更換居士</button>
+    </footer>
+  </section>
+  <section id="walking" hidden aria-labelledby="walking-title">
+    <header class="map-header">
+      <button type="button" id="walk-back">回全寺圖</button>
+      <h1 id="walking-title" tabindex="-1">山門石階</h1>
+    </header>
+    <div class="first-person">
+      <canvas id="walking-view" aria-label="第一視角。可拖曳或用方向鍵轉頭看景。" tabindex="0"></canvas>
+      <p id="look-hint" hidden>拖曳看景</p>
+    </div>
+    <footer class="controls walk-controls">
+      <button type="button" id="pause">停留</button>
+      <button type="button" id="pace" aria-pressed="false">半速</button>
+      <button type="button" id="arrive">直接抵達</button>
     </footer>
   </section>
   <section id="visit" hidden aria-labelledby="visit-title">
@@ -79,6 +88,9 @@
       <img class="art" id="art-zen" src="art/zen.jpg" alt="禪堂古菩提樹" hidden>
       <img class="art" id="art-library" src="art/library.jpg" alt="藏經閣" hidden>
       <img class="art" id="art-memorial" src="art/memorial.jpg" alt="追思堂" hidden>
+      <span id="planted-incense" aria-hidden="true" hidden><i></i><i></i><i></i></span>
+      <button id="censer" type="button" aria-label="看殿前香爐" hidden></button>
+      <canvas id="incense-view" aria-label="殿前香爐與三炷香" width="760" height="752" hidden></canvas>
       <canvas id="bodhi" width="176" height="114" aria-label="小菩提樹" role="img" hidden></canvas>
       <canvas id="ritual-figure" width="300" height="300" aria-hidden="true" hidden></canvas>
       <div class="mats" aria-label="選擇拜墊" hidden>
@@ -91,8 +103,13 @@
     </div>
     <footer class="controls visit-controls">
       <div id="main-actions" hidden>
-        <button type="button" class="primary" id="join">殿前合十</button>
+        <button type="button" class="primary" id="open-incense">殿前點香</button>
+        <button type="button" id="join">殿前合十</button>
         <button type="button" id="enter-hall">入殿禮佛</button>
+      </div>
+      <div id="incense-actions" hidden>
+        <button type="button" class="primary" id="offer-incense">點三炷香</button>
+        <button type="button" id="leave-incense">回殿前</button>
       </div>
       <div id="hall-actions" hidden>
         <button type="button" class="primary" id="bow" disabled>跪拜</button>
@@ -108,8 +125,11 @@
 </main>
 
 <div hidden aria-hidden="true">
-  <img id="gait-man" src="../characters/laypeople/gait-man.png" alt="">
-  <img id="gait-woman" src="../characters/laypeople/gait-woman.png" alt="">
+  <img id="walk-corridor-art" src="art/walk-corridor.jpg" alt="">
+  <img id="walk-waterside-art" src="art/walk-waterside.jpg" alt="">
+  <img id="incense-court-art" src="../app/assets/incense-shot/court.jpg" alt="">
+  <img id="incense-grip-art" src="../app/assets/incense-shot/grip.png" alt="">
+  <img id="incense-release-art" src="../app/assets/incense-shot/release.png" alt="">
   <img id="ritual-man" src="../characters/laypeople/ritual-man-hall.png" alt="">
   <img id="ritual-woman" src="../characters/laypeople/ritual-woman-hall.png" alt="">
 </div>

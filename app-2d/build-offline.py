@@ -19,8 +19,16 @@ def embed_image(match):
 page = (APP / "index.html").read_text(encoding="utf-8")
 page = re.sub(r'(?P<prefix><img\b[^>]*?\bsrc=")(?P<path>[^"]+)"', embed_image, page)
 css = (APP / "temple-2d.css").read_text(encoding="utf-8")
-script = (APP / "temple-2d.js").read_text(encoding="utf-8")
 page = page.replace('<link rel="stylesheet" href="temple-2d.css">', f"<style>\n{css}</style>")
-page = page.replace('<script src="temple-2d.js" defer></script>\n', "")
-page = page.replace("</body>", f"<script>\n{script}</script>\n</body>")
+
+
+def embed_script(match):
+    script = (APP / match["path"]).read_text(encoding="utf-8")
+    return f"<script>\n{script}</script>"
+
+
+script_tag = re.compile(r'<script src="(?P<path>[^"]+)" defer></script>\n')
+scripts = [embed_script(match) for match in script_tag.finditer(page)]
+page = script_tag.sub("", page)
+page = page.replace("</body>", "\n".join(scripts) + "\n</body>")
 (APP / "offline.html").write_text(page, encoding="utf-8")
