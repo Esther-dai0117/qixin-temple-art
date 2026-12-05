@@ -7,7 +7,7 @@
 按 docs/2d-task-list.md 第一節「定稿與手機樣段」第 01–07 項，先做一段、驗收完再鋪全寺：
 
 - 01｜統一全寺畫風：以已選定的 2D 寺院畫面作主樣，國風細線淡彩；青瓦、赭牆、木柱、石材、古樹與人物的線條、光向、色調對齊；石瓦紋理柔和，不加墨霧；主要殿堂金色翹脊收小、收直。先定稿一張手機直幅場景和男女居士站姿。
-- 02｜定稿全寺構圖與動線：沿用 maps/guoqing-layout-reference.jpg 與五軸錯落、山門朝東格局；殿前平臺擴大，院與院之間以短階和石徑銜接。
+- 02｜定稿全寺構圖與動線：以 maps/temple-2d-autumn-ancient-trees.png（純 2D 秋景全寺圖）為構圖依據：山門朝東，山門、放生池、大雄寶殿與後方主殿沿斜向直線排列，兩側院落依地勢錯落；殿前平臺擴大，院與院之間以短階和石徑銜接。
 - 03｜山門首頁與匾額：依實景參考畫門洞、臺階和周邊樹木；「棲心聖境」書法原字（maps/plaque.png）做在門洞上方實體匾額；手機直幅下字形與字序清楚，近看沒有鏡像。
 - 04｜選角色與取名：入山門後能選男居士或女居士，可自取角色名，也可略過；換形象後既有行持、小樹、願望及追思資料依本機資料歸屬保留。
 - 05｜息心曉喜與引路：保留原版小和尚的衣著、比例和形象，在山門過道以直身雙手合十姿勢迎接；點他開啟「今天想去哪兒？」。
@@ -19,7 +19,7 @@
 ## 二、目錄隔離（重要）
 
 - 所有 2D 小樣新文件放在新建的 `app-2d/` 目錄，入口為 `app-2d/index.html`。
-- 只讀引用 `maps/` 裡的參考圖（gate-seasons-reference.png、hall-seasons-reference.png、plaque.png、guoqing-layout-reference.jpg、老和尚參考）；不要複製改動它們。
+- 只讀引用 `maps/` 裡的參考圖（temple-2d-autumn-ancient-trees.png、gate-seasons-reference.png、hall-seasons-reference.png、plaque.png、老和尚參考）；不要複製改動它們。
 - 不得修改或覆蓋：`app/`、`offline/`、temple.glb、`docs/3d-task-list.md`、`docs/beautify-work-order-2026-12-04.md`。3D 的東西一律不動。
 
 ## 三、風格與規則
