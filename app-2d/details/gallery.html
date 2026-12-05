@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="gallery.css">
+<title>棲心聖境｜秋景細覽</title>
+</head>
+<body>
+  <header class="masthead">
+    <a href="../offline.html">回離線遊覽</a>
+    <h1>棲心聖境 · 秋景細覽</h1>
+  </header>
+  <main>
+    <details class="overview">
+      <summary>查看秋景全景原圖</summary>
+      <img src="../../maps/temple-2d-autumn-ancient-trees.png" width="1122" height="1402" alt="棲心聖境秋景全寺鳥瞰">
+    </details>
+    <h2 class="section-title">全景分區</h2>
+    <div class="scenes">
+<!-- panorama scenes -->
+    </div>
+    <h2 class="section-title">殿內與庭院插畫</h2>
+    <div class="scenes">
+<!-- interior scenes -->
+    </div>
+  </main>
+  <script>
+  let current;
+  function stopMotion() {
+    if (!current) return;
+    const {button, image, still} = current;
+    image.src = still;
+    button.textContent = '播放動態';
+    button.setAttribute('aria-pressed','false');
+    current = undefined;
+  }
+  document.querySelector('main').addEventListener('click', event => {
+    const button = event.target.closest('[data-motion]');
+    if (!button) return;
+    const stop = current?.button === button;
+    stopMotion();
+    if (stop) return;
+    const image = button.closest('article').querySelector('img');
+    current = {button,image,still:image.getAttribute('src')};
+    image.src = button.dataset.motion;
+    button.textContent = '顯示靜態';
+    button.setAttribute('aria-pressed','true');
+  });
+  </script>
+</body>
+</html>

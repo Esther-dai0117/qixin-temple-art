@@ -22,39 +22,19 @@ function createTempleWalk(canvas, title) {
     if (!image.complete || !image.naturalWidth) return;
     const w = canvas.width;
     const h = canvas.height;
-    // Overscan the illustration so a small head turn and each step stay inside its edges.
-    const fit = Math.max(w/image.naturalWidth,h/image.naturalHeight) * 1.20;
-    const sourceWidth = w/fit;
-    const sourceHeight = h/fit;
-    const centerH = image.naturalHeight * horizon;
+    // Move one crop of the illustration. A single scale keeps every line straight.
+    const progress = clamp(traveled/view.distance,0,1);
+    const push = reducedMotion.matches ? .12 : .12 + .32*progress;
+    const fit = Math.max(w/image.naturalWidth,h/image.naturalHeight) * (1+push);
+    const sourceWidth = w/fit, sourceHeight = h/fit;
     const sway = reducedMotion.matches ? 0 : Math.sin(steps * Math.PI) * .007;
     const bob = reducedMotion.matches ? 0 : (Math.cos(steps * Math.PI * 2) - 1) * .0035;
-    const progress = clamp(traveled/view.distance,0,1);
     const aim = clamp(view.center + view.turn * progress + heading + turn + sway,.29,.72);
     const centerX = clamp(image.naturalWidth * aim,sourceWidth/2,image.naturalWidth-sourceWidth/2);
-    const strips = 40;
-    function magnificationAt(fraction) {
-      const depth = Math.max(0,(fraction-horizon)/(1-horizon));
-      return 1 + progress * (.15 + .44 * depth);
-    }
-    function sourceRow(screenY) {
-      return clamp(centerH + (screenY-h*horizon)/(fit*magnificationAt(screenY/h))
-        + sourceHeight*(pitch+bob),0,image.naturalHeight);
-    }
+    const top = clamp(image.naturalHeight*horizon+sourceHeight*(pitch+bob-horizon),
+      0,image.naturalHeight-sourceHeight);
     context.globalAlpha = opacity;
-    for (let row = 0; row < strips; row++) {
-      const top = Math.round(row*h/strips);
-      const bottom = Math.round((row+1)*h/strips);
-      // A forward step projects the near stone paving faster than the distant roofline.
-      const magnification = magnificationAt((top+bottom)/2/h);
-      const bandWidth = sourceWidth/magnification;
-      const sourceY = sourceRow(top);
-      const bandHeight = sourceRow(bottom)-sourceY;
-      if (bandHeight > 0) {
-        context.drawImage(view.art ?? image,
-          centerX-bandWidth/2,sourceY,bandWidth,bandHeight,0,top,w,bottom-top);
-      }
-    }
+    context.drawImage(view.art ?? image,centerX-sourceWidth/2,top,sourceWidth,sourceHeight,0,0,w,h);
     context.globalAlpha = 1;
   }
 

@@ -97,6 +97,7 @@ button:disabled { cursor: default; opacity: .55; }
 .map { position: relative; margin-block: auto; }
 .map-controls p { overflow-wrap: anywhere; margin: 0; }
 .map-controls button { flex-shrink: 0; }
+.details-link { color: var(--green); text-underline-offset: .18em; min-height: 44px; display: inline-flex; align-items: center; }
 #storage-notice { margin: 0 18px 14px; color: var(--muted); }
 dialog {
   width: min(calc(100% - 24px), 470px);
