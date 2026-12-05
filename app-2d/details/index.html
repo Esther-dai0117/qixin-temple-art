@@ -5,189 +5,252 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="gallery.css">
-<title>棲心聖境｜秋景細覽</title>
+<title>棲心聖境｜四季細覽</title>
 </head>
 <body>
   <header class="masthead">
     <a href="../offline.html">回離線遊覽</a>
-    <h1>棲心聖境 · 秋景細覽</h1>
+    <h1>棲心聖境 · 四季細覽</h1>
   </header>
   <main>
+    <div class="season-controls" aria-label="選擇季節" role="group">
+      <button type="button" data-season="spring" aria-pressed="false">春</button>
+      <button type="button" data-season="summer" aria-pressed="false">夏</button>
+      <button type="button" data-season="autumn" aria-pressed="true">秋</button>
+      <button type="button" data-season="winter" aria-pressed="false">冬</button>
+    </div>
     <details class="overview">
-      <summary>查看秋景全景原圖</summary>
-      <img src="../../maps/temple-2d-autumn-ancient-trees.png" width="1122" height="1402" alt="棲心聖境秋景全寺鳥瞰">
+      <summary>查看當季全景</summary>
+      <img id="panorama" src="media/autumn/panorama.jpg" width="1122" height="1402" alt="棲心聖境秋景全寺鳥瞰" loading="lazy">
     </details>
     <h2 class="section-title">全景分區</h2>
+    <p class="source-note">以確認的秋景全景為底圖，沿用同一寺院布局製作春、夏、冬三版。</p>
     <div class="scenes">
-      <article class="detail">
+      <article class="detail" data-scene="bridge">
         <h2>豐干橋與石徑</h2>
-        <img src="media/bridge.jpg" width="720" height="540" alt="豐干橋與石徑" loading="lazy">
+        <img src="media/autumn/bridge.jpg" width="720" height="540" alt="豐干橋與石徑" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/bridge.webp">播放動態</button>
-          <a href="media/bridge.jpg" download>靜態 JPG</a>
-          <a href="media/bridge.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/bridge.webp">播放動態</button>
+          <a href="media/autumn/bridge.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/bridge.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="creek">
         <h2>溪岸與竹林</h2>
-        <img src="media/creek.jpg" width="720" height="540" alt="溪岸與竹林" loading="lazy">
+        <img src="media/autumn/creek.jpg" width="720" height="540" alt="溪岸與竹林" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/creek.webp">播放動態</button>
-          <a href="media/creek.jpg" download>靜態 JPG</a>
-          <a href="media/creek.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/creek.webp">播放動態</button>
+          <a href="media/autumn/creek.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/creek.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="gate">
         <h2>山門與石階</h2>
-        <img src="media/gate.jpg" width="720" height="540" alt="山門與石階" loading="lazy">
+        <img src="media/autumn/gate.jpg" width="720" height="540" alt="山門與石階" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/gate.webp">播放動態</button>
-          <a href="media/gate.jpg" download>靜態 JPG</a>
-          <a href="media/gate.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/gate.webp">播放動態</button>
+          <a href="media/autumn/gate.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/gate.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="pavilion">
         <h2>橋邊亭與溪畔塔</h2>
-        <img src="media/pavilion.jpg" width="720" height="540" alt="橋邊亭與溪畔塔" loading="lazy">
+        <img src="media/autumn/pavilion.jpg" width="720" height="540" alt="橋邊亭與溪畔塔" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/pavilion.webp">播放動態</button>
-          <a href="media/pavilion.jpg" download>靜態 JPG</a>
-          <a href="media/pavilion.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/pavilion.webp">播放動態</button>
+          <a href="media/autumn/pavilion.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/pavilion.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="gate-courts">
         <h2>山門兩側牆院</h2>
-        <img src="media/gate-courts.jpg" width="720" height="540" alt="山門兩側牆院" loading="lazy">
+        <img src="media/autumn/gate-courts.jpg" width="720" height="540" alt="山門兩側牆院" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/gate-courts.webp">播放動態</button>
-          <a href="media/gate-courts.jpg" download>靜態 JPG</a>
-          <a href="media/gate-courts.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/gate-courts.webp">播放動態</button>
+          <a href="media/autumn/gate-courts.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/gate-courts.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
-        <h2>放生池</h2>
-        <img src="media/lotus.jpg" width="720" height="540" alt="放生池" loading="lazy">
+      <article class="detail" data-scene="lotus">
+        <h2>放生池鳥瞰</h2>
+        <img src="media/autumn/lotus.jpg" width="720" height="540" alt="放生池鳥瞰" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/lotus.webp">播放動態</button>
-          <a href="media/lotus.jpg" download>靜態 JPG</a>
-          <a href="media/lotus.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/lotus.webp">播放動態</button>
+          <a href="media/autumn/lotus.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/lotus.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="bell">
         <h2>池畔雙亭與鐘樓</h2>
-        <img src="media/bell.jpg" width="720" height="540" alt="池畔雙亭與鐘樓" loading="lazy">
+        <img src="media/autumn/bell.jpg" width="720" height="540" alt="池畔雙亭與鐘樓" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/bell.webp">播放動態</button>
-          <a href="media/bell.jpg" download>靜態 JPG</a>
-          <a href="media/bell.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/bell.webp">播放動態</button>
+          <a href="media/autumn/bell.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/bell.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="main-court">
         <h2>大殿石階與殿前香爐</h2>
-        <img src="media/main-court.jpg" width="720" height="540" alt="大殿石階與殿前香爐" loading="lazy">
+        <img src="media/autumn/main-court.jpg" width="720" height="540" alt="大殿石階與殿前香爐" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/main-court.webp">播放動態</button>
-          <a href="media/main-court.jpg" download>靜態 JPG</a>
-          <a href="media/main-court.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/main-court.webp">播放動態</button>
+          <a href="media/autumn/main-court.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/main-court.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="main-hall">
         <h2>大雄寶殿重檐</h2>
-        <img src="media/main-hall.jpg" width="720" height="540" alt="大雄寶殿重檐" loading="lazy">
+        <img src="media/autumn/main-hall.jpg" width="720" height="540" alt="大雄寶殿重檐" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/main-hall.webp">播放動態</button>
-          <a href="media/main-hall.jpg" download>靜態 JPG</a>
-          <a href="media/main-hall.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/main-hall.webp">播放動態</button>
+          <a href="media/autumn/main-hall.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/main-hall.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="east-courts">
         <h2>東側院落與銀杏</h2>
-        <img src="media/east-courts.jpg" width="720" height="540" alt="東側院落與銀杏" loading="lazy">
+        <img src="media/autumn/east-courts.jpg" width="720" height="540" alt="東側院落與銀杏" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/east-courts.webp">播放動態</button>
-          <a href="media/east-courts.jpg" download>靜態 JPG</a>
-          <a href="media/east-courts.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/east-courts.webp">播放動態</button>
+          <a href="media/autumn/east-courts.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/east-courts.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="west-courts">
         <h2>西側廊院與石階</h2>
-        <img src="media/west-courts.jpg" width="720" height="540" alt="西側廊院與石階" loading="lazy">
+        <img src="media/autumn/west-courts.jpg" width="720" height="540" alt="西側廊院與石階" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/west-courts.webp">播放動態</button>
-          <a href="media/west-courts.jpg" download>靜態 JPG</a>
-          <a href="media/west-courts.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/west-courts.webp">播放動態</button>
+          <a href="media/autumn/west-courts.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/west-courts.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="upper-halls">
         <h2>後山殿群與古松</h2>
-        <img src="media/upper-halls.jpg" width="720" height="540" alt="後山殿群與古松" loading="lazy">
+        <img src="media/autumn/upper-halls.jpg" width="720" height="540" alt="後山殿群與古松" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/upper-halls.webp">播放動態</button>
-          <a href="media/upper-halls.jpg" download>靜態 JPG</a>
-          <a href="media/upper-halls.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/upper-halls.webp">播放動態</button>
+          <a href="media/autumn/upper-halls.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/upper-halls.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="tower-court">
         <h2>後山塔院</h2>
-        <img src="media/tower-court.jpg" width="720" height="540" alt="後山塔院" loading="lazy">
+        <img src="media/autumn/tower-court.jpg" width="720" height="540" alt="後山塔院" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/tower-court.webp">播放動態</button>
-          <a href="media/tower-court.jpg" download>靜態 JPG</a>
-          <a href="media/tower-court.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/tower-court.webp">播放動態</button>
+          <a href="media/autumn/tower-court.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/tower-court.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="upper-forest">
         <h2>後山古樹與步道</h2>
-        <img src="media/upper-forest.jpg" width="720" height="540" alt="後山古樹與步道" loading="lazy">
+        <img src="media/autumn/upper-forest.jpg" width="720" height="540" alt="後山古樹與步道" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/upper-forest.webp">播放動態</button>
-          <a href="media/upper-forest.jpg" download>靜態 JPG</a>
-          <a href="media/upper-forest.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/upper-forest.webp">播放動態</button>
+          <a href="media/autumn/upper-forest.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/upper-forest.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
     </div>
-    <h2 class="section-title">殿內與庭院插畫</h2>
+    <h2 class="section-title">殿堂、庭院與步道近景</h2>
+    <p class="source-note">取自各季原有插畫。</p>
     <div class="scenes">
-      <article class="detail">
+      <article class="detail" data-scene="gate-front">
+        <h2>山門近景</h2>
+        <img src="media/autumn/gate-front.jpg" width="720" height="540" alt="山門近景" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/gate-front.webp">播放動態</button>
+          <a href="media/autumn/gate-front.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/gate-front.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="corridor">
+        <h2>山門連廊</h2>
+        <img src="media/autumn/corridor.jpg" width="720" height="540" alt="山門連廊" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/corridor.webp">播放動態</button>
+          <a href="media/autumn/corridor.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/corridor.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="waterside">
+        <h2>放生池畔石徑</h2>
+        <img src="media/autumn/waterside.jpg" width="720" height="540" alt="放生池畔石徑" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/waterside.webp">播放動態</button>
+          <a href="media/autumn/waterside.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/waterside.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="pool-close">
+        <h2>放生池水面與錦鯉</h2>
+        <img src="media/autumn/pool-close.jpg" width="720" height="540" alt="放生池水面與錦鯉" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/pool-close.webp">播放動態</button>
+          <a href="media/autumn/pool-close.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/pool-close.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="bell-close">
+        <h2>鐘亭與木槌</h2>
+        <img src="media/autumn/bell-close.jpg" width="720" height="540" alt="鐘亭與木槌" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/bell-close.webp">播放動態</button>
+          <a href="media/autumn/bell-close.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/bell-close.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="hall-front">
+        <h2>大殿前場近景</h2>
+        <img src="media/autumn/hall-front.jpg" width="720" height="540" alt="大殿前場近景" loading="lazy">
+        <div class="actions">
+          <button type="button" aria-pressed="false" data-motion="media/autumn/hall-front.webp">播放動態</button>
+          <a href="media/autumn/hall-front.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/hall-front.webp" data-download="webp" download>動態 WebP</a>
+        </div>
+      </article>
+      <article class="detail" data-scene="shrine">
         <h2>大殿內佛龕</h2>
-        <img src="media/shrine.jpg" width="720" height="540" alt="大殿內佛龕" loading="lazy">
+        <img src="media/autumn/shrine.jpg" width="720" height="540" alt="大殿內佛龕" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/shrine.webp">播放動態</button>
-          <a href="media/shrine.jpg" download>靜態 JPG</a>
-          <a href="media/shrine.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/shrine.webp">播放動態</button>
+          <a href="media/autumn/shrine.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/shrine.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="zen">
         <h2>禪堂百年菩提</h2>
-        <img src="media/zen.jpg" width="720" height="540" alt="禪堂百年菩提" loading="lazy">
+        <img src="media/autumn/zen.jpg" width="720" height="540" alt="禪堂百年菩提" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/zen.webp">播放動態</button>
-          <a href="media/zen.jpg" download>靜態 JPG</a>
-          <a href="media/zen.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/zen.webp">播放動態</button>
+          <a href="media/autumn/zen.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/zen.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="library">
         <h2>藏經閣內景</h2>
-        <img src="media/library.jpg" width="720" height="540" alt="藏經閣內景" loading="lazy">
+        <img src="media/autumn/library.jpg" width="720" height="540" alt="藏經閣內景" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/library.webp">播放動態</button>
-          <a href="media/library.jpg" download>靜態 JPG</a>
-          <a href="media/library.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/library.webp">播放動態</button>
+          <a href="media/autumn/library.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/library.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
-      <article class="detail">
+      <article class="detail" data-scene="memorial">
         <h2>追思堂內景</h2>
-        <img src="media/memorial.jpg" width="720" height="540" alt="追思堂內景" loading="lazy">
+        <img src="media/autumn/memorial.jpg" width="720" height="540" alt="追思堂內景" loading="lazy">
         <div class="actions">
-          <button type="button" aria-pressed="false" data-motion="media/memorial.webp">播放動態</button>
-          <a href="media/memorial.jpg" download>靜態 JPG</a>
-          <a href="media/memorial.webp" download>動態 WebP</a>
+          <button type="button" aria-pressed="false" data-motion="media/autumn/memorial.webp">播放動態</button>
+          <a href="media/autumn/memorial.jpg" data-download="jpg" download>靜態 JPG</a>
+          <a href="media/autumn/memorial.webp" data-download="webp" download>動態 WebP</a>
         </div>
       </article>
     </div>
   </main>
   <script>
   let current;
+  const seasons = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
   function stopMotion() {
     if (!current) return;
     const {button, image, still} = current;
@@ -196,6 +259,26 @@
     button.setAttribute('aria-pressed','false');
     current = undefined;
   }
+  document.querySelector('.season-controls').addEventListener('click', event => {
+    const button = event.target.closest('[data-season]');
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    stopMotion();
+    const season = button.dataset.season;
+    for (const choice of document.querySelectorAll('[data-season]')) {
+      choice.setAttribute('aria-pressed',String(choice === button));
+    }
+    for (const card of document.querySelectorAll('[data-scene]')) {
+      const path = 'media/' + season + '/' + card.dataset.scene;
+      card.querySelector('img').src = path+'.jpg';
+      card.querySelector('[data-motion]').dataset.motion = path+'.webp';
+      for (const link of card.querySelectorAll('[data-download]')) {
+        link.href = path + '.' + link.dataset.download;
+      }
+    }
+    const panorama = document.getElementById('panorama');
+    panorama.src = 'media/'+season+'/panorama.jpg';
+    panorama.alt = '棲心聖境'+seasons[season]+'景全寺鳥瞰';
+  });
   document.querySelector('main').addEventListener('click', event => {
     const button = event.target.closest('[data-motion]');
     if (!button) return;

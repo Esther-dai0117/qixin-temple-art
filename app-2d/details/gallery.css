@@ -11,6 +11,10 @@ body { margin: 0; }
 h1 { font-size: clamp(1.6rem,5.5vw,2.5rem); margin: .6rem 0 .35rem; }
 h2 { margin: 0; padding: .75rem .8rem; font-size: 1.14rem; }
 .section-title { padding: .8rem 0; font-size: 1.3rem; }
+.source-note { color: #624c39; margin: 0 0 1rem; }
+.season-controls { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; max-width: 420px; margin-bottom: 18px; }
+.season-controls button { background: #fbf4e7; color: #34493d; border-color: #b8ab93; }
+.season-controls button[aria-pressed="true"] { color: #fff8ea; background: #34493d; border-color: #34493d; }
 .scenes + .section-title { margin-top: 1.2rem; }
 a { color: #324a3d; text-underline-offset: .18em; }
 summary { min-height: 44px; display: list-item; padding: .7rem .8rem; cursor: pointer; }

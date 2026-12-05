@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#576258}canvas{display:block}</style>
+<canvas></canvas>
+<script src="config.js"></script>
+<script>
+const c=document.querySelector('canvas');
+c.width=CFG.outW;c.height=CFG.outH;
+const g=c.getContext('2d',{alpha:false});
+const paths=[
+  {x:272,y:248,rx:69,ry:28,phase:1.70,heading:-.33,z:.93},
+  {x:331,y:339,rx:64,ry:37,phase:4.08,heading:.55,z:.91},
+  {x:380,y:361,rx:72,ry:27,phase:4.95,heading:2.91,z:1.0},
+];
+const load=async filename=>{const image=new Image();image.src=filename;await image.decode();return image;};
+const TAU=Math.PI*2;
+
+Promise.all(['plate.png','fish-0.png','fish-1.png','fish-2.png'].map(name=>load('assets/'+name))).then(([plate,...fish])=>{
+  window.render=t=>{
+    const p=t/CFG.dur*TAU;
+    g.drawImage(plate,0,0);
+    const ripplePhase=(t/CFG.dur*2)%1;
+    for(let i=0;i<3;i++){
+      const cycle=(ripplePhase+i/3)%1;
+      const strength=Math.sin(Math.PI*cycle)**2;
+      g.beginPath();
+      g.ellipse(317,292,12+88*cycle,4+27*cycle,0,.08,Math.PI*1.93);
+      g.strokeStyle=`rgba(225,215,181,${.21*strength})`;
+      g.lineWidth=1.35;
+      g.stroke();
+      g.beginPath();
+      g.ellipse(317,293,13+88*cycle,5+27*cycle,0,2.63,5.64);
+      g.strokeStyle=`rgba(40,72,62,${.13*strength})`;
+      g.stroke();
+    }
+    for (const [i,k] of paths.entries()){
+      const phase=p+k.phase;
+      const x=k.x+k.rx*(Math.cos(phase)-Math.cos(k.phase))*.74;
+      const y=k.y+k.ry*(Math.sin(phase)-Math.sin(k.phase))*.79;
+      const angle=Math.atan2(k.ry*.79*Math.cos(phase),-k.rx*.74*Math.sin(phase));
+      g.save();
+      g.translate(x,y);
+      g.rotate(angle);
+      const speed=Math.sin(p*3+i);
+      for(let side of [-1,1]){
+        g.beginPath();
+        g.moveTo(-14,2*side);
+        g.quadraticCurveTo(-34,side*(5+speed),-57,side*(9+speed));
+        g.strokeStyle=`rgba(224,218,179,${.17+.045*Math.sin(p*2+i)})`;
+        g.lineWidth=.85;
+        g.stroke();
+      }
+      g.rotate(-k.heading);
+      g.scale(k.z, k.z);
+      const sprite=fish[i];
+      g.drawImage(sprite,-sprite.width/2,-sprite.height/2 + .65*speed);
+      g.restore();
+    }
+  };
+  render(0);window.READY=true;
+});
+</script>
