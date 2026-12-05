@@ -24,24 +24,25 @@ function overcastSky() {
   return texture;
 }
 
-export function createTempleWeather(scene, temple, groundColors) {
+export function createTempleWeather(scene, temple, groundColors, { dampCourts = false } = {}) {
   const surfaces = new Map();
   let rainSky;
   temple.traverse(object => {
     if (!object.isMesh) return;
     const roof = /_roof(?:_|$)|^sui_eave_|^(bell_tower|hanshi|drum_tower|yingta)_top/.test(object.name);
-    const paving = /^(terrain|temple_terrace_|main_hall_court_|approach_(outer|inner)_|fenggan_deck_|visitor_path_|.*_steps_)/.test(object.name);
+    const paving = /^(terrain|temple_terrace_|main_hall_(court|approach)_|approach_(outer|inner)_|fenggan_deck_|visitor_path_|.*_steps_)/.test(object.name);
     if (!roof && !paving) return;
     const wetStone = paving && !/^(terrain$)|_retaining_courses$/.test(object.name);
     if (wetStone) object.receiveShadow = true;
     const variants = (Array.isArray(object.material) ? object.material : [object.material]).map(material => {
       // Roofs and paved areas may share materials with walls or timber elsewhere.
-      const key = `${material.uuid}:${roof}:${wetStone}`;
+      const damp = dampCourts && wetStone && material.name === 'M_forecourt_stone';
+      const key = `${material.uuid}:${roof}:${wetStone}:${damp}`;
       if (!surfaces.has(key)) {
         const surface = material.clone();
         surfaces.set(key, { surface, color: surface.color.clone(), roughness: surface.roughness,
           map: surface.map, envMap: surface.envMap, envMapIntensity: surface.envMapIntensity,
-          roof, wetStone });
+          roof, wetStone, damp });
       }
       return surfaces.get(key).surface;
     });
@@ -66,8 +67,8 @@ export function createTempleWeather(scene, temple, groundColors) {
     mode = next;
     rain.visible = next === 'rain';
     snow.visible = next === 'snow';
-    if (next === 'rain') rainSky ??= overcastSky();
-    for (const { surface, color, roughness, map, envMap, envMapIntensity, roof, wetStone } of surfaces.values()) {
+    if (next === 'rain' || (dampCourts && next === 'sunny')) rainSky ??= overcastSky();
+    for (const { surface, color, roughness, map, envMap, envMapIntensity, roof, wetStone, damp } of surfaces.values()) {
       surface.color.copy(color);
       surface.roughness = roughness;
       const nextMap = roof && next === 'snow' ? null : map;
@@ -79,12 +80,13 @@ export function createTempleWeather(scene, temple, groundColors) {
         surface.color.multiply(RAIN_STONE);
         surface.roughness = roof ? .43 : wetStone ? .28 : roughness;
       }
-      const nextEnv = wetStone && next === 'rain' ? rainSky : envMap;
+      const reflective = (wetStone && next === 'rain') || (damp && next === 'sunny');
+      const nextEnv = reflective ? rainSky : envMap;
       if (surface.envMap !== nextEnv) {
         surface.envMap = nextEnv;
-        surface.envMapIntensity = nextEnv === rainSky ? .72 : envMapIntensity;
         surface.needsUpdate = true;
       }
+      surface.envMapIntensity = reflective ? next === 'rain' ? .72 : .25 : envMapIntensity;
       if (next === 'snow') {
         if (roof && map) surface.color.copy(SNOW_STONE);
         else if (color.r < .95) surface.color.lerp(SNOW_STONE,roof ? .68 : .52);

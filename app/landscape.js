@@ -77,7 +77,14 @@ async function start() {
   temple.updateMatrixWorld(true);
   const visitorRoutes = readVisitorRoutes(temple);
   const pondDetails = createPondDetails(temple);
-  for (const light of temple.getObjectsByProperty('isLight', true)) light.visible = false;
+  for (const light of temple.getObjectsByProperty('isLight', true)) {
+    light.visible = light.name === 'shrine_glow';
+    if (light.visible) {
+      // Blender's photometric export is much brighter than the tour's local lights.
+      light.intensity = 6;
+      light.distance = 4.5;
+    }
+  }
 
   // ============================================================
   // 四季（#15）：按月份自動選季，替換葉子材質顏色。
@@ -108,8 +115,8 @@ async function start() {
                    '#6a4a32', '#8b5c37', '#a56a3f', '#b9824b'],
     },
     autumn: {
-      background: '#c8b28d',
-      groundTint: [1.28, 0.92, 0.62],
+      background: '#e7dfcc',
+      groundTint: [1.19, 0.99, 0.81],
       bamboo_leaf: '#86a05c',
       pine: ['#2c4a36', '#48653d', '#648247', '#7d9253'],
       ginkgo: ['#b08b3a', '#cfae3f', '#e6c457', '#f2d878'],
@@ -196,6 +203,8 @@ async function start() {
   function applySeason(season) {
     const palette = SEASON_PALETTES[season];
     pondDetails.setSeason(season);
+    const litter = temple.getObjectByName('court_autumn_leaves');
+    if (litter) litter.visible = season === 'autumn';
     scene.background.set(palette.background);
     for (const { material, group, index } of leafMaterials.values()) {
       const target = palette[group][index] ?? palette[group][0];
@@ -225,7 +234,7 @@ async function start() {
     }
   }
   applySeason(currentSeason);
-  const weather = createTempleWeather(scene,temple,groundColorAttr);
+  const weather = createTempleWeather(scene,temple,groundColorAttr,{ dampCourts: currentSeason === 'autumn' });
   const weatherControl = document.getElementById('weather');
   weatherControl.value = currentSeason === 'winter' ? 'snow' : 'sunny';
   weather.setWeather(weatherControl.value);
@@ -551,7 +560,7 @@ async function start() {
   const cameraRay = new THREE.Raycaster();
   const obstacles = [];
   temple.traverse(obj => {
-    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|pond_(long|end)_(rail|post)|gate_leaf_board_|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
+    if (obj.isMesh && /^(ancient_|woodland_|approach_wall_|fenggan_(rail|post)|pond_(long|end)_(rail|post)|gate_leaf_board_|hall_lantern_|.*_(wall|pier|roof|col\d))/.test(obj.name)) {
       obstacles.push({ obj, bounds: new THREE.Box3().setFromObject(obj) });
     }
   });
@@ -1205,7 +1214,7 @@ async function start() {
     },
   });
   const destinations = {
-    main: { name: '大雄寶殿', model: 'main_hall_base', camera: [7,4,8] },
+    main: { name: '大雄寶殿', model: 'main_hall_base', camera: [.8,-.15,4.3] },
     pond: { name: '放生池', model: 'pond_water', camera: [5.35,1.52,3.8] },
     bell: { name: '鐘樓', model: 'temple_bell', camera: [2,.95,5] },
     meditation: { name: '禪堂', model: 'meditation_hall_base', camera: [8,4,8] },
@@ -1263,6 +1272,11 @@ async function start() {
     const landmark = temple.getObjectByName(place.model);
     if (landmark) {
       controls.target.copy(worldCenter(landmark));
+      if (key === 'main') {
+        // Frame the shrine from the gap between the court and the lower hall.
+        controls.target.y += 1.95;
+        controls.target.z += 2;
+      }
       if (key === 'meditation') controls.target.lerp(oldTree, .5).y += .85;
       if (place.eye) {
         const eye = worldCenter(temple.getObjectByName(place.eye));

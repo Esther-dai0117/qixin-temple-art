@@ -48,6 +48,10 @@ test('the shipped temple model supports encounters and routes outside water and 
 
   const shrine = scene.getObjectByName('main_hall_shrine');
   assert.ok(shrine, 'main hall exports the shrine used in the ritual view');
+  assert.ok(shrine.getObjectByName('shrine_glow')?.isPointLight, 'the shrine has its own warm light');
+  for (const side of ['west','east']) {
+    assert.ok(scene.getObjectByName(`hall_lantern_${side}_cap`), 'the stone lantern is part of the 3D scene');
+  }
   const shrineOrigin = shrine.getWorldPosition(new THREE.Vector3());
   const hallSightline = new THREE.Raycaster(
     shrineOrigin.clone().add(new THREE.Vector3(0, 2.1, 3)),
@@ -114,7 +118,7 @@ test('the shipped temple model supports encounters and routes outside water and 
     if (/^(terrain|gate_base|main_hall_base|meditation_hall_base|memorial_hall_base|(?:fenggan_deck|approach_outer|approach_inner|pond_side_path|main_hall_approach|main_hall_court|rear_terrace_steps|meditation_hall_steps|memorial_hall_steps|visitor_path_[a-z]+)_\d+)$/.test(name) ||
         name.startsWith('temple_terrace_') && !/_(flags|retaining_courses)$/.test(name)) floors.push(object);
     if (/^(creek_surface|pond_water)$/.test(name)) water.push(object);
-    if (/^(censer_|temple_bell|bell_striker|sui_tier_|gate_leaf_board_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
+    if (/^(censer_|temple_bell|bell_striker|sui_tier_|gate_leaf_board_|hall_lantern_|.*_(wall|pier|col\d)|(?:fenggan|pond)_(rail|post)|pond_(long|end)_(rail|post))/.test(name)) {
       solids.push({ name, bounds: new THREE.Box3().setFromObject(object) });
     }
   });
@@ -191,15 +195,20 @@ test('the shipped temple model supports encounters and routes outside water and 
   }
 
   const paving = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+  paving.material.name = 'M_forecourt_stone';
   paving.name = 'temple_terrace_test_flags';
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(), paving.material);
   wall.name = 'temple_terrace_test_retaining_courses';
   const model = new THREE.Group();
   model.add(paving,wall);
-  const weather = createTempleWeather(new THREE.Scene(),model);
+  const weather = createTempleWeather(new THREE.Scene(),model,undefined,{ dampCourts: true });
+  weather.setWeather('sunny');
+  assert.ok(paving.material.envMap?.isDataTexture, 'damp autumn court reflects a little sky even after rain stops');
+  assert.equal(paving.material.envMapIntensity, .25);
   weather.setWeather('rain');
   const rainSky = paving.material.envMap;
   assert.ok(rainSky?.isDataTexture, 'wet paving reflects overcast sky without downloading an image');
+  assert.equal(paving.material.envMapIntensity, .72);
   assert.equal(wall.material.envMap, null, 'stone on the retaining face stays matte');
   weather.setWeather('snow');
   assert.equal(paving.material.envMap, null);

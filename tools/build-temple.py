@@ -176,12 +176,8 @@ def sun(name, rot_deg=(55, 0, 135), power=3.0, angle=0.03, color=(1, 0.96, 0.9))
     ob.rotation_euler = [math.radians(a) for a in rot_deg]
     return ob
 
-def sky(sun_elevation=35.0, sun_rotation=135.0, strength=1.0):
-    """
-    淡彩天空背景（國風動漫感）。
-    不用 TexSky/Nishita 物理天空——在 Intel 核顯上 EEVEE_NEXT 渲染會極慢甚至卡死；
-    改用純淡藍色背景，渲染快、背景不再是純黑。
-    """
+def sky():
+    """Warm paper sky with a softly lit horizon and no distance fog."""
     w = bpy.context.scene.world or bpy.data.worlds.new('World')
     bpy.context.scene.world = w
     w.use_nodes = True
@@ -189,8 +185,22 @@ def sky(sun_elevation=35.0, sun_rotation=135.0, strength=1.0):
     nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputWorld')
     bg = nt.nodes.new('ShaderNodeBackground')
-    bg.inputs['Color'].default_value = (0.30, 0.62, 0.90, 1.0)   # 明快天藍（國風淡彩，藍色更明確）
-    bg.inputs['Strength'].default_value = 1.0
+    direction = nt.nodes.new('ShaderNodeTexCoord')
+    axes = nt.nodes.new('ShaderNodeSeparateXYZ')
+    gradient = nt.nodes.new('ShaderNodeValToRGB')
+    gradient.color_ramp.elements[0].position = .40
+    gradient.color_ramp.elements[0].color = (*rgb('#F6EBD2'), 1)
+    gradient.color_ramp.elements[1].position = 1.0
+    gradient.color_ramp.elements[1].color = (*rgb('#E3E9DC'), 1)
+    height = nt.nodes.new('ShaderNodeMath')
+    height.operation = 'MULTIPLY_ADD'
+    height.inputs[1].default_value = 1.6
+    height.inputs[2].default_value = 1.0
+    nt.links.new(direction.outputs['Normal'], axes.inputs[0])
+    nt.links.new(axes.outputs['Z'], height.inputs[0])
+    nt.links.new(height.outputs[0], gradient.inputs[0])
+    nt.links.new(gradient.outputs['Color'], bg.inputs['Color'])
+    bg.inputs['Strength'].default_value = .85
     nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
     return w
 
@@ -217,7 +227,7 @@ M_WOOD   = None   # 木構斗拱（深赭）
 
 def make_materials():
     global M_ROOF, M_RIDGE, M_PILLAR, M_WALL, M_STONE, M_WATER, M_WOOD
-    M_ROOF   = mat('M_roof',   '#514b43', rough=0.79)   # 深青灰瓦（更沉稳、有對比）
+    M_ROOF   = mat('M_roof',   '#74756c', rough=0.79)   # 暖灰瓦
     M_RIDGE  = mat('M_ridge',  '#e6b84a', rough=0.45, metal=0.2)   # 明金正脊
     M_PILLAR = mat('M_pillar', '#99452b', rough=0.64)    # 鮮朱紅柱
     M_WALL   = mat('M_wall',   '#c8934d', rough=0.90)   # 淡赭黃牆
@@ -631,7 +641,7 @@ def mount_plaque(parent,y,z,layer):
     # The approved brush artwork reads right-to-left. Reorder the four UV
     # strips for a left-to-right reading while preserving every brush stroke.
     source_u = [x / img.size[0] for x in (0, 514, 985, 1511, img.size[0])]
-    wood = mat('M_gate_plaque_wood', '#ae8c60', rough=.78)
+    wood = mat('M_gate_plaque_wood', '#876043', rough=.78)
     gilding = mat('M_gate_plaque_trim', '#b89450', rough=.65, metal=.18)
     for side in (1, -1):
         suffix = '' if side == 1 else '_inside'
@@ -685,7 +695,7 @@ def build_terrain(size_x=SIZE_X, size_y=SIZE_Y):
     m_ground = mat('M_ground', '#728057', rough=0.95)
     # Paint grass in broad blended patches that also survive the GLB export.
     ink = me.color_attributes.new(name='terrain_ink', type='BYTE_COLOR', domain='POINT')
-    greens = [rgb(color) for color in ('#535f3b','#849053','#9c9367')]
+    greens = [rgb(color) for color in ('#5c6347','#828a5e','#9a916d')]
     distant_greens = [rgb(color) for color in ('#8b9e92','#a8b8a7')]
     for vertex in me.vertices:
         x,y,_ = vertex.co
@@ -1277,12 +1287,19 @@ def build_bodhi_cushion(level):
 def build_buddha_shrine(parent, location, layer):
     shrine = _link(bpy.data.objects.new('main_hall_shrine', None), parent, location)
     to_col(shrine, layer)
-    gold = mat('M_buddha_gold', '#c89549', rough=.54, metal=.22,
-               emit='#ad7437', emit_strength=.28)
+    gold = mat('M_buddha_gold', '#d9a441', rough=.54, metal=.22,
+               emit='#ffb84d', emit_strength=.60)
     edge = mat('M_buddha_gilt_edge', '#dbad61', rough=.56, metal=.18,
                emit='#b47b3d', emit_strength=.25)
     bronze = mat('M_buddha_lotus_bronze', '#926234', rough=.61, metal=.22)
-    shadow = mat('M_buddha_mandorla_field', '#745034', rough=.83)
+    shadow = mat('M_buddha_mandorla_field', '#3a2415', rough=.83)
+    amber = mat('M_buddha_mandorla_amber', '#a66329', rough=.77,
+                emit='#ffc978', emit_strength=.22)
+    light = bpy.data.lights.new('shrine_glow', 'POINT')
+    light.color = rgb('#ffc978')
+    light.energy = 38
+    light.shadow_soft_size = .45
+    to_col(_link(bpy.data.objects.new('shrine_glow', light), shrine, (0,-.72,2.38)), layer)
     box('shrine_altar_plinth', (1.73,.85,.13), (0,.03,.065),
         material=M_STONE, col_name=layer, parent=shrine)
     box('shrine_altar_wood', (1.54,.73,.46), (0,.03,.36),
@@ -1312,7 +1329,7 @@ def build_buddha_shrine(parent, location, layer):
     border = [(-x, z) for x,z in outline] + [(0,2.78)] + list(reversed(outline))
     for name, width, height, y, finish in (
         ('mandorla_rim',1,1,.268,edge),
-        ('mandorla_field',.93,.971,.257,shadow),
+        ('mandorla_field',.93,.971,.257,amber),
         ('mandorla_inner_rim',.80,.89,.246,bronze),
         ('mandorla_inner_field',.76,.865,.235,shadow),
     ):
@@ -1598,6 +1615,65 @@ def build_main_hall_court(level):
         pave_terrace(f'main_hall_court_{i}',bounds,level,nx,ny,stones,retaining=i==0)
 
 
+def build_hall_lanterns(level):
+    stone = mat('M_hall_lantern_stone', '#aaa694', rough=.82)
+    paper = mat('M_hall_lantern_paper', '#ac7745', rough=.86,
+                emit='#ffc978', emit_strength=.22)
+    for side, x in (('west', -1.50), ('east', 3.05)):
+        name = f'hall_lantern_{side}'
+        lantern = _link(bpy.data.objects.new(name, None), None, (x, 2.34, level))
+        to_col(lantern, '殿前')
+        for part, width, depth, height in (
+            ('plinth', .47, .12, .06), ('foot', .34, .07, .155),
+            ('sill', .35, .075, .67), ('lintel', .37, .075, .94),
+            ('finial', .12, .09, 1.16),
+        ):
+            box(f'{name}_{part}', (width, width, depth), (0,0,height),
+                material=stone, col_name='殿前', parent=lantern)
+        cyl(f'{name}_shaft', .102, .45, (0,0,.42), seg=8,
+            material=stone, col_name='殿前', parent=lantern)
+        box(f'{name}_shade', (.19,.19,.21), (0,0,.805),
+            material=paper, col_name='殿前', parent=lantern)
+        for x_sign in (-1, 1):
+            for y_sign in (-1, 1):
+                box(f'{name}_post_{x_sign}_{y_sign}', (.045,.045,.25),
+                    (x_sign*.134,y_sign*.134,.805), material=stone,
+                    col_name='殿前', parent=lantern)
+        cone(f'{name}_cap', .285, .083, .19, (0,0,1.055), seg=4,
+             material=stone, col_name='殿前', parent=lantern).rotation_euler.z = math.pi/4
+
+
+def scatter_court_leaves(hall_level):
+    leaves = LandscapeMesh()
+    rng = random.Random(382)
+    apron = bpy.data.objects['temple_terrace_gate_apron_flags']
+    gate_level = apron.data.vertices[0].co.z
+    for left, right, front, back, level, count in (
+        (23.7,27.1,-27.92,-27.34,gate_level,15),
+        (23.7,27.1,-25.18,-24.55,gate_level,13),
+        (-6.62,-4.02,.95,2.20,hall_level,15),
+        (4.55,6.59,.93,2.30,hall_level,13),
+    ):
+        for _ in range(count):
+            x, y = rng.uniform(left,right), rng.uniform(front,back)
+            size = rng.uniform(.032,.064)
+            angle = rng.uniform(0,math.tau)
+            tip = Vector((math.cos(angle)*size,math.sin(angle)*size,0))
+            cross = Vector((-tip.y,tip.x,0))
+            center = Vector((x,y,level+.01))
+            ridge = center + Vector((0,0,.004))
+            leaves.rings([
+                [center+tip,center+cross*.68-tip*.2,center-tip,
+                 center-cross*.68-tip*.2],
+                [ridge+tip*.24,ridge+cross*.19,ridge-tip*.24,ridge-cross*.19],
+            ], rng.randrange(3))
+    leaves.build('court_autumn_leaves', [
+        mat('M_leaf_litter_ochre','#c68a38'),
+        mat('M_leaf_litter_russet','#a7522d'),
+        mat('M_leaf_litter_gold','#dfae5a'),
+    ], (0,0,0), layer='殿前', smooth=False)
+
+
 def build_censer(x,y,level):
     g=_link(bpy.data.objects.new('main_hall_censer',None),None,(x,y,level))
     to_col(g,'殿前')
@@ -1661,7 +1737,7 @@ def textured_material(name, tint, profile):
             fibers = math.sin(31*a+2.2*coarse+.44*math.sin(b))
             return .44*coarse + .22*fine + .20*fibers
         if profile == 'tile':
-            return .62*coarse+.31*fine+.08*math.sin(18*b+3.1*coarse)
+            return .65*coarse+.26*fine+.05*math.sin(12*b+3.1*coarse)
         if profile == 'plaster':
             return .86*coarse+.29*fine+.11*math.sin(5*a+1.2*coarse)
         seams = math.sin(9*a+5*b+3.5*coarse)
@@ -1702,7 +1778,7 @@ def textured_material(name, tint, profile):
             image.colorspace_settings.name='Non-Color'
         return image
 
-    material = mat(name,tint,rough=.82 if profile=='stone' else .71)
+    material = mat(name,tint,rough=.35 if profile=='stone' else .71)
     nodes = material.node_tree.nodes
     links = material.node_tree.links
     shader = next(node for node in nodes if node.type=='BSDF_PRINCIPLED')
@@ -1712,16 +1788,16 @@ def textured_material(name, tint, profile):
     tex = nodes.new('ShaderNodeTexImage')
     tex.image = packed_image(name+'_normal',normal_rows,linear=True)
     nmap = nodes.new('ShaderNodeNormalMap')
-    nmap.inputs['Strength'].default_value = {'stone':.21,'tile':.17,'plaster':.12,'wood':.25}[profile]
+    nmap.inputs['Strength'].default_value = {'stone':.13,'tile':.12,'plaster':.12,'wood':.25}[profile]
     links.new(tex.outputs['Color'],nmap.inputs['Color'])
     links.new(nmap.outputs['Normal'],shader.inputs['Normal'])
     return material
 
 
 def finish_forecourt():
-    stone = textured_material('M_forecourt_stone','#a18d70','stone')
-    wood = textured_material('M_gate_aged_timber','#a45b43','wood')
-    tile = textured_material('M_gate_weathered_tile','#67615a','tile')
+    stone = textured_material('M_forecourt_stone','#aaa397','stone')
+    wood = textured_material('M_gate_aged_timber','#a05237','wood')
+    tile = textured_material('M_gate_weathered_tile','#898a81','tile')
     plaster = textured_material('M_gate_weathered_plaster','#c7ad8b','plaster')
 
     def dress(obj, material, scale, roof=False, timber=False, replace_slot=None):
@@ -1749,8 +1825,10 @@ def finish_forecourt():
     for obj in bpy.context.scene.objects:
         if not obj.type=='MESH':
             continue
-        if obj.name.startswith(('fenggan_', 'approach_outer_', 'gate_stone_skirt_')) or obj.name=='gate_base':
+        if obj.name.startswith(('fenggan_', 'approach_outer_', 'gate_stone_skirt_', 'main_hall_approach_')) or obj.name=='gate_base':
             dress(obj,stone,.74)
+        elif obj.name.startswith(('temple_terrace_gate_apron_flags', 'main_hall_court_')) and obj.name.endswith('_flags'):
+            dress(obj,stone,.86)
         elif obj.name.startswith('gate_pier_'):
             dress(obj,plaster,.36)
         elif obj.name.startswith('approach_wall_'):
@@ -1856,11 +1934,11 @@ def build_scene():
 
     PADS.clear()
     PATH_TREADS.clear()
-    sky(strength=1.0)
+    sky()
     # 主光：偏南向照射正面（正面圖不再背光全黑）
-    sun('sun', rot_deg=(50, 0, -40), power=3.15, angle=.09, color=(1,.86,.67))
+    sun('sun', rot_deg=(46, 0, -62), power=2.8, angle=.18, color=(1,.84,.65))
     # 補光：從南側（相機方向）柔和補亮建築正面與柱樑
-    sun('fill', rot_deg=(65, 0, 170), power=1.6, angle=0.1, color=(.83,.89,1))
+    sun('fill', rot_deg=(38, 0, 114), power=1.45, angle=.26, color=(1,.92,.80))
 
     # 建築落腳：以地形取樣高度為 g 原點（台基底面貼地）。
     # 延續原五軸佈局與各殿位置，各臺基隨坡重新找平。
@@ -1967,6 +2045,8 @@ def build_scene():
     ]
     add_walk('main_hall_approach',lower_approach + main_steps[1:],1.85)
     build_main_hall_court(court_level)
+    build_hall_lanterns(court_level)
+    scatter_court_leaves(court_level)
     build_censer(hx,1.42,court_level)
 
     # Reuse the original court and stair meshes. Build the missing links around
@@ -2042,7 +2122,7 @@ def render_and_export(out_dir, selected_views=tuple(item[0] for item in PREVIEW_
 
     glb_path = os.path.join(out_dir, 'temple.glb')
     bpy.context.view_layer.update()
-    bpy.ops.export_scene.gltf(filepath=glb_path, export_format='GLB', export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=glb_path, export_format='GLB', export_apply=True, export_lights=True)
 
     blend_path = os.path.join(out_dir, 'temple.blend')
     name, eye, target, lens = PREVIEW_VIEWS[0]
